@@ -1,0 +1,381 @@
+import { useState, useEffect, useRef, useCallback } from 'react';
+import { useSearchParams } from 'react-router-dom';
+import { motion, AnimatePresence } from 'framer-motion';
+import {
+  MapPin, Search, Star, Loader, SearchX, Plus, Sparkles,
+  Globe, Clock, Ticket, Wifi, Car, Coffee,
+} from 'lucide-react';
+import { placeAPI, aiAPI } from '../services/api';
+import { handleApiResponse, toastError } from '../utils/apiHelpers';
+import { useDebounce } from '../hooks/useDebounce';
+import PageTransition from '../components/layout/PageTransition';
+import { GlassCard, LoadingSkeleton, CulturalContextModal } from '../components/ui';
+import AddToTripModal from '../components/trip/AddToTripModal';
+
+/* ── place type chips (must match Place.schema.type enum) ── */
+const PLACE_TYPES = [
+  { value: 'all',             label: 'All' },
+  { value: 'museum',          label: 'Museums' },
+  { value: 'gallery',         label: 'Galleries' },
+  { value: 'monument',        label: 'Monuments' },
+  { value: 'historical_site', label: 'Historical Sites' },
+  { value: 'park',            label: 'Parks' },
+  { value: 'landmark',        label: 'Landmarks' },
+  { value: 'other',           label: 'Other' },
+];
+
+const AMENITY_ICONS = { wifi: Wifi, parking: Car, cafe: Coffee };
+const PAGE_SIZE = 18;
+
+const Places = () => {
+  const [searchParams, setSearchParams] = useSearchParams();
+
+  /* ---------- filter state ---------- */
+  const [searchInput, setSearchInput] = useState(searchParams.get('q') || '');
+  const [placeType, setPlaceType]     = useState(searchParams.get('type') || 'all');
+
+  /* ---------- data state ---------- */
+  const [places, setPlaces]           = useState([]);
+  const [loading, setLoading]         = useState(true);
+  const [loadingMore, setLoadingMore] = useState(false);
+  const [error, setError]             = useState(null);
+  const [page, setPage]               = useState(1);
+  const [hasMore, setHasMore]         = useState(false);
+  const [total, setTotal]             = useState(0);
+
+  const debouncedSearch = useDebounce(searchInput, 400);
+  const observerRef = useRef(null);
+  const bottomRef   = useRef(null);
+
+  /* ---------- sync URL ---------- */
+  useEffect(() => {
+    const params = {};
+    if (debouncedSearch)       params.q    = debouncedSearch;
+    if (placeType !== 'all')   params.type = placeType;
+    setSearchParams(params, { replace: true });
+  }, [debouncedSearch, placeType, setSearchParams]);
+
+  /* ---------- fetch ---------- */
+  const fetchPlaces = useCallback(async (pageNum = 1, append = false) => {
+    try {
+      if (pageNum === 1) { setLoading(true); setError(null); }
+      else setLoadingMore(true);
+
+      const params = { page: pageNum, limit: PAGE_SIZE };
+      if (debouncedSearch)     params.search = debouncedSearch;
+      if (placeType !== 'all') params.type   = placeType;
+
+      const res  = await placeAPI.getAll(params);
+      const data = handleApiResponse(res);
+      const list       = data?.places || [];
+      const pagination = data?.pagination || {};
+
+      setPlaces(prev => append ? [...prev, ...list] : list);
+      setTotal(pagination.total ?? list.length);
+      setHasMore(pageNum < (pagination.pages ?? 1));
+      setPage(pageNum);
+    } catch (err) {
+      setError('Failed to load places');
+      toastError(err, 'Failed to load places');
+    } finally {
+      setLoading(false);
+      setLoadingMore(false);
+    }
+  }, [debouncedSearch, placeType]);
+
+  useEffect(() => { fetchPlaces(1, false); }, [fetchPlaces]);
+
+  /* ---------- "Add to Trip" modal state ---------- */
+  const [tripModalOpen, setTripModalOpen] = useState(false);
+  const [tripModalItem, setTripModalItem] = useState(null);
+
+  const openAddToTrip = (place) => {
+    setTripModalItem({
+      type: 'place',
+      referenceId: place._id,
+      name: place.name,
+      description: place.description,
+    });
+    setTripModalOpen(true);
+  };
+
+  /* ---------- AI Cultural Context modal state ---------- */
+  const [aiModalOpen, setAiModalOpen] = useState(false);
+  const [aiLoading, setAiLoading]     = useState(false);
+  const [aiData, setAiData]           = useState(null);
+  const [aiError, setAiError]         = useState(null);
+  const [aiItemName, setAiItemName]   = useState('');
+
+  const openAiContext = async (place) => {
+    setAiItemName(place.name);
+    setAiData(null);
+    setAiError(null);
+    setAiModalOpen(true);
+    setAiLoading(true);
+    try {
+      const res = await aiAPI.getCulturalContext({
+        name: place.name,
+        type: 'place',
+        description: place.description || place.type || '',
+      });
+      const data = res.data?.data || res.data;
+      setAiData(data);
+    } catch (err) {
+      setAiError('Failed to load cultural context. Please try again.');
+      toastError(err, 'AI context failed');
+    } finally {
+      setAiLoading(false);
+    }
+  };
+
+  /* ---------- infinite scroll ---------- */
+  useEffect(() => {
+    if (observerRef.current) observerRef.current.disconnect();
+
+    observerRef.current = new IntersectionObserver(
+      ([entry]) => {
+        if (entry.isIntersecting && hasMore && !loading && !loadingMore) {
+          fetchPlaces(page + 1, true);
+        }
+      },
+      { threshold: 0.1 },
+    );
+
+    if (bottomRef.current) observerRef.current.observe(bottomRef.current);
+    return () => observerRef.current?.disconnect();
+  }, [hasMore, loading, loadingMore, page, fetchPlaces]);
+
+  /* ---------- render ---------- */
+  return (
+    <PageTransition>
+      {/* Hero */}
+      <section className="relative -mt-20 h-72 flex items-end overflow-hidden">
+        <img
+          src="https://images.unsplash.com/photo-1564399579883-451a5d44ec08?q=80&w=2000&auto=format&fit=crop"
+          alt=""
+          className="absolute inset-0 w-full h-full object-cover"
+        />
+        <div className="absolute inset-0 bg-gradient-to-t from-[var(--background)] via-[var(--background)]/60 to-transparent" />
+        <div className="relative z-10 max-w-7xl mx-auto px-6 pb-8 w-full">
+          <h1 className="text-3xl sm:text-4xl font-bold text-[var(--text)]">
+            Discover{' '}
+            <span className="bg-gradient-to-r from-[var(--primary)] to-[var(--accent)] bg-clip-text text-transparent">
+              Places
+            </span>
+          </h1>
+          <p className="text-[var(--text-secondary)] mt-1">Museums, landmarks, and cultural spots</p>
+        </div>
+      </section>
+
+      <div className="max-w-7xl mx-auto px-6 mt-8 space-y-6">
+        {/* Search bar */}
+        <div className="relative max-w-lg">
+          <Search size={18} className="absolute left-4 top-1/2 -translate-y-1/2 text-[var(--text-muted)]" />
+          <input
+            type="text"
+            placeholder="Search places..."
+            value={searchInput}
+            onChange={e => setSearchInput(e.target.value)}
+            className="w-full pl-11 pr-4 py-3 text-sm bg-[var(--glass-bg)] backdrop-blur-sm border border-[var(--glass-border)] rounded-xl text-[var(--text)] placeholder:text-[var(--text-muted)] focus:outline-none focus:ring-2 focus:ring-[var(--primary)]/50 transition-all"
+          />
+          {searchInput && (
+            <button
+              onClick={() => setSearchInput('')}
+              className="absolute right-3 top-1/2 -translate-y-1/2 text-[var(--text-muted)] hover:text-[var(--text)] transition-colors text-xs"
+            >
+              ✕
+            </button>
+          )}
+        </div>
+
+        {/* Type chips */}
+        <div className="flex gap-2 overflow-x-auto pb-2 scrollbar-none">
+          {PLACE_TYPES.map(t => (
+            <motion.button key={t.value} whileHover={{ scale: 1.05 }} whileTap={{ scale: 0.95 }}
+              onClick={() => setPlaceType(t.value)}
+              className={`shrink-0 px-4 py-2 text-sm font-medium rounded-full border transition-all
+                ${placeType === t.value
+                  ? 'bg-[var(--primary)] text-white border-[var(--primary)] shadow-[var(--shadow-glow)]'
+                  : 'bg-[var(--glass-bg)] text-[var(--text-secondary)] border-[var(--glass-border)] hover:border-[var(--primary)]/40'}
+              `}
+            >
+              {t.label}
+            </motion.button>
+          ))}
+        </div>
+
+        {/* Count */}
+        {!loading && !error && (
+          <p className="text-sm text-[var(--text-muted)]">
+            {total} place{total !== 1 ? 's' : ''} found
+          </p>
+        )}
+
+        {/* Error */}
+        {error && !loading && (
+          <GlassCard className="text-center py-12" hover={false}>
+            <SearchX size={40} className="mx-auto text-red-400 mb-3" />
+            <p className="text-lg font-medium text-[var(--text)] mb-2">{error}</p>
+            <button
+              onClick={() => fetchPlaces(1, false)}
+              className="mt-2 px-5 py-2 text-sm font-medium bg-[var(--primary)] text-white rounded-xl hover:opacity-90 transition-opacity"
+            >
+              Try Again
+            </button>
+          </GlassCard>
+        )}
+
+        {/* Grid */}
+        {loading ? (
+          <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-6">
+            <LoadingSkeleton type="card" count={6} />
+          </div>
+        ) : !error && places.length === 0 ? (
+          <GlassCard className="text-center py-16" hover={false}>
+            <MapPin size={48} className="mx-auto text-[var(--text-muted)] mb-4" />
+            <p className="text-lg font-medium text-[var(--text)]">No places found</p>
+            <p className="text-sm text-[var(--text-muted)] mt-1">Try adjusting your search or filters</p>
+            {(debouncedSearch || placeType !== 'all') && (
+              <button
+                onClick={() => { setSearchInput(''); setPlaceType('all'); }}
+                className="mt-4 px-5 py-2 text-sm font-medium bg-[var(--glass-bg)] border border-[var(--glass-border)] rounded-xl text-[var(--text-secondary)] hover:border-[var(--primary)]/40 transition-all"
+              >
+                Clear Filters
+              </button>
+            )}
+          </GlassCard>
+        ) : !error && (
+          <>
+            <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-6">
+              <AnimatePresence>
+                {places.map((p, i) => (
+                  <motion.div
+                    key={p._id}
+                    initial={{ opacity: 0, y: 20 }}
+                    animate={{ opacity: 1, y: 0 }}
+                    exit={{ opacity: 0, y: -10 }}
+                    transition={{ delay: i % PAGE_SIZE * 0.04 }}
+                    className="relative group/card"
+                  >
+                    <GlassCard className="h-full flex flex-col">
+                      {/* Image (if available) */}
+                      {p.images?.[0] && (
+                        <div className="relative -mx-5 -mt-5 mb-4 h-40 overflow-hidden rounded-t-xl">
+                          <img src={p.images[0]} alt={p.name} className="w-full h-full object-cover" />
+                        </div>
+                      )}
+
+                      {/* Type badge */}
+                      <span className="self-start px-2.5 py-0.5 text-xs font-medium rounded-full bg-[var(--primary)]/10 text-[var(--primary)] capitalize mb-2">
+                        {p.type?.replaceAll('_', ' ') || 'Place'}
+                      </span>
+
+                      <h3 className="text-lg font-semibold text-[var(--text)] mb-1 line-clamp-1">{p.name}</h3>
+
+                      {p.description && (
+                        <p className="text-sm text-[var(--text-muted)] mb-3 line-clamp-2">{p.description}</p>
+                      )}
+
+                      {/* Location + Rating */}
+                      <div className="mt-auto flex items-center gap-4 text-sm text-[var(--text-secondary)]">
+                        <span className="flex items-center gap-1 min-w-0">
+                          <MapPin size={14} className="shrink-0 text-[var(--primary)]" />
+                          <span className="truncate">{p.city || '—'}{p.country ? `, ${p.country}` : ''}</span>
+                        </span>
+                        {p.rating?.average > 0 && (
+                          <span className="flex items-center gap-1 shrink-0 text-amber-400">
+                            <Star size={14} className="fill-amber-400" />
+                            {Number(p.rating.average).toFixed(1)}
+                            {p.rating.count > 0 && (
+                              <span className="text-[var(--text-muted)]">({p.rating.count})</span>
+                            )}
+                          </span>
+                        )}
+                      </div>
+
+                      {/* Extras row */}
+                      <div className="flex items-center gap-3 mt-3 flex-wrap">
+                        {p.admission?.isFree && (
+                          <span className="flex items-center gap-1 text-xs text-emerald-400">
+                            <Ticket size={12} /> Free
+                          </span>
+                        )}
+                        {p.contact?.website && (
+                          <a href={p.contact.website} target="_blank" rel="noreferrer"
+                            className="flex items-center gap-1 text-xs text-[var(--primary)] hover:underline">
+                            <Globe size={12} /> Website
+                          </a>
+                        )}
+                        {p.amenities?.slice(0, 3).map(a => {
+                          const Icon = AMENITY_ICONS[a];
+                          return Icon ? (
+                            <span key={a} className="text-[var(--text-muted)]" title={a.replaceAll('_', ' ')}>
+                              <Icon size={14} />
+                            </span>
+                          ) : null;
+                        })}
+                      </div>
+                    </GlassCard>
+
+                    {/* Add to Trip button */}
+                    <motion.button
+                      whileHover={{ scale: 1.1 }}
+                      whileTap={{ scale: 0.9 }}
+                      onClick={() => openAddToTrip(p)}
+                      title="Add to trip"
+                      className="absolute bottom-3 right-3 z-10 p-2 rounded-full bg-[var(--primary)] text-white shadow-lg opacity-0 group-hover/card:opacity-100 transition-opacity duration-200"
+                    >
+                      <Plus size={16} />
+                    </motion.button>
+                    {/* AI Cultural Context button */}
+                    <motion.button
+                      whileHover={{ scale: 1.1 }}
+                      whileTap={{ scale: 0.9 }}
+                      onClick={() => openAiContext(p)}
+                      title="AI Cultural Context"
+                      className="absolute bottom-3 left-3 z-10 p-2 rounded-full bg-gradient-to-r from-purple-600 to-indigo-600 text-white shadow-lg opacity-0 group-hover/card:opacity-100 transition-opacity duration-200"
+                    >
+                      <Sparkles size={16} />
+                    </motion.button>
+                  </motion.div>
+                ))}
+              </AnimatePresence>
+            </div>
+
+            {/* Infinite-scroll sentinel */}
+            <div ref={bottomRef} className="h-4" />
+
+            {loadingMore && (
+              <div className="flex justify-center py-6">
+                <Loader size={24} className="animate-spin text-[var(--primary)]" />
+              </div>
+            )}
+
+            {!hasMore && places.length > 0 && (
+              <p className="text-center text-sm text-[var(--text-muted)] py-4">You've reached the end</p>
+            )}
+          </>
+        )}
+      </div>
+
+      {/* Add to Trip Modal */}
+      <AddToTripModal
+        open={tripModalOpen}
+        onClose={() => setTripModalOpen(false)}
+        item={tripModalItem}
+      />
+
+      {/* AI Cultural Context Modal */}
+      <CulturalContextModal
+        isOpen={aiModalOpen}
+        onClose={() => setAiModalOpen(false)}
+        data={aiData}
+        loading={aiLoading}
+        error={aiError}
+        itemName={aiItemName}
+      />
+    </PageTransition>
+  );
+};
+
+export default Places;

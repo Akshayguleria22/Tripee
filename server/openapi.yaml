@@ -1,0 +1,260 @@
+openapi: 3.0.3
+info:
+  title: Tripee API (MVP)
+  version: 0.1.0
+  description: |
+    MVP endpoints for Tripee tourist guide + budget planner + artifact finder.
+  license:
+    name: MIT
+    url: https://opensource.org/licenses/MIT
+servers:
+  - url: https://api.tripee.dev
+    description: Production (example)
+  - url: http://localhost:4000
+    description: Local dev (ignored by linter rule in production)
+security: []
+paths:
+  /api/v1/health:
+    get:
+      summary: Health check
+      operationId: getHealth
+      responses:
+        '200':
+          description: OK
+        '400':
+          description: Bad request
+  /api/v1/auth/register:
+    post:
+      summary: Register user
+      operationId: registerUser
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [email, password]
+              properties:
+                email: { type: string }
+                password: { type: string }
+                name: { type: string }
+      responses:
+        '201': { description: Created }
+        '400': { description: Missing data }
+        '409': { description: Email exists }
+  /api/v1/auth/login:
+    post:
+      summary: Login user
+      operationId: loginUser
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [email, password]
+              properties:
+                email: { type: string }
+                password: { type: string }
+      responses:
+        '200': { description: Success }
+        '401': { description: Invalid credentials }
+  /api/v1/images/upload:
+    post:
+      summary: Upload image
+      operationId: uploadImage
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              properties:
+                image:
+                  type: string
+                  format: binary
+      responses:
+        '201': { description: Queued }
+        '400': { description: No image }
+        '401': { description: Unauthorized }
+  /api/v1/images/{image_id}/status:
+    get:
+      summary: Image processing status
+      operationId: getImageStatus
+      security:
+        - bearerAuth: []
+      parameters:
+        - in: path
+          name: image_id
+          required: true
+          schema: { type: string }
+      responses:
+        '200': { description: Status }
+        '404': { description: Not found }
+        '401': { description: Unauthorized }
+  /api/v1/search/visual:
+    post:
+      summary: Visual search (sync demo)
+      operationId: visualSearch
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              properties:
+                image:
+                  type: string
+                  format: binary
+      responses:
+        '200': { description: Results }
+        '400': { description: No image }
+        '401': { description: Unauthorized }
+  /api/v1/artifacts/{artifact_id}:
+    get:
+      summary: Get artifact
+      operationId: getArtifact
+      parameters:
+        - in: path
+          name: artifact_id
+          required: true
+          schema: { type: string }
+      responses:
+        '200': { description: Artifact }
+        '404': { description: Not found }
+  /api/v1/artifacts:
+    get:
+      summary: List/search artifacts
+      operationId: listArtifacts
+      parameters:
+        - in: query
+          name: query
+          schema: { type: string }
+        - in: query
+          name: tags
+          schema: { type: string }
+      responses:
+        '200': { description: List }
+        '400': { description: Invalid request }
+    post:
+      summary: Create artifact (admin stub)
+      operationId: createArtifact
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [title]
+              properties:
+                title: { type: string }
+                description: { type: string }
+                origin_country: { type: string }
+                era: { type: string }
+                source_url: { type: string }
+                tags:
+                  type: array
+                  items: { type: string }
+      responses:
+        '201': { description: Created }
+        '400': { description: Invalid }
+        '401': { description: Unauthorized }
+  /api/v1/trips:
+    post:
+      summary: Create trip
+      operationId: createTrip
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                title: { type: string }
+                start_date: { type: string, format: date }
+                end_date: { type: string, format: date }
+                budget: { type: number }
+      responses:
+        '201': { description: Created }
+        '401': { description: Unauthorized }
+  /api/v1/trips/{id}:
+    get:
+      summary: Get trip
+      operationId: getTrip
+      security:
+        - bearerAuth: []
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema: { type: string }
+      responses:
+        '200': { description: Trip }
+        '404': { description: Not found }
+        '401': { description: Unauthorized }
+  /api/v1/trips/{id}/items:
+    post:
+      summary: Add item to trip
+      operationId: addTripItem
+      security:
+        - bearerAuth: []
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema: { type: string }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [type, ref_id]
+              properties:
+                type: { type: string }
+                ref_id: { type: string }
+                notes: { type: string }
+                cost: { type: number }
+      responses:
+        '201': { description: Added }
+        '404': { description: Trip not found }
+        '401': { description: Unauthorized }
+  /api/v1/places/nearby:
+    get:
+      summary: Nearby places
+      operationId: placesNearby
+      parameters:
+        - in: query
+          name: lat
+          required: true
+          schema: { type: number }
+        - in: query
+          name: lon
+          required: true
+          schema: { type: number }
+      responses:
+        '200': { description: List }
+        '400': { description: Invalid request }
+        '400': { description: Missing params }
+  /api/v1/admin/pending:
+    get:
+      summary: Pending images
+      operationId: adminPending
+      security:
+        - bearerAuth: []
+      responses:
+        '200': { description: List }
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT

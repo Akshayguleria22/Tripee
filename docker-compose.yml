@@ -1,0 +1,119 @@
+version: '3.8'
+
+services:
+  # MongoDB Database
+  mongodb:
+    image: mongo:7.0
+    container_name: tripee-mongodb
+    restart: unless-stopped
+    ports:
+      - "27017:27017"
+    environment:
+      MONGO_INITDB_DATABASE: tripee
+    volumes:
+      - mongodb_data:/data/db
+    networks:
+      - tripee-network
+
+  # Redis Cache & Queue
+  redis:
+    image: redis:7-alpine
+    container_name: tripee-redis
+    restart: unless-stopped
+    ports:
+      - "6379:6379"
+    volumes:
+      - redis_data:/data
+    networks:
+      - tripee-network
+
+  # MinIO S3-compatible storage (for development)
+  minio:
+    image: minio/minio:latest
+    container_name: tripee-minio
+    restart: unless-stopped
+    ports:
+      - "9000:9000"
+      - "9001:9001"
+    environment:
+      MINIO_ROOT_USER: minioadmin
+      MINIO_ROOT_PASSWORD: minioadmin
+    command: server /data --console-address ":9001"
+    volumes:
+      - minio_data:/data
+    networks:
+      - tripee-network
+
+  # ML Service (Python FastAPI)
+  ml-service:
+    build:
+      context: ./ml-service
+      dockerfile: Dockerfile
+    container_name: tripee-ml-service
+    restart: unless-stopped
+    ports:
+      - "8000:8000"
+    networks:
+      - tripee-network
+    depends_on:
+      - redis
+
+  # Backend API (Node.js Express)
+  backend:
+    build:
+      context: ./server
+      dockerfile: Dockerfile
+    container_name: tripee-backend
+    restart: unless-stopped
+    ports:
+      - "4000:4000"
+    environment:
+      NODE_ENV: development
+      PORT: 4000
+      MONGODB_URI: mongodb://mongodb:27017/tripee
+      REDIS_URL: redis://redis:6379
+      ML_SERVICE_URL: http://ml-service:8000
+      JWT_SECRET: your-development-jwt-secret
+      AWS_ACCESS_KEY_ID: minioadmin
+      AWS_SECRET_ACCESS_KEY: minioadmin
+      S3_BUCKET_NAME: tripee-images
+      S3_ENDPOINT: http://minio:9000
+      FRONTEND_URL: http://localhost:5173
+    volumes:
+      - ./server:/app
+      - /app/node_modules
+    networks:
+      - tripee-network
+    depends_on:
+      - mongodb
+      - redis
+      - minio
+      - ml-service
+
+  # Frontend (React + Vite)
+  frontend:
+    build:
+      context: ./client
+      dockerfile: Dockerfile
+    container_name: tripee-frontend
+    restart: unless-stopped
+    ports:
+      - "5173:5173"
+    environment:
+      VITE_API_URL: http://localhost:4000
+    volumes:
+      - ./client:/app
+      - /app/node_modules
+    networks:
+      - tripee-network
+    depends_on:
+      - backend
+
+networks:
+  tripee-network:
+    driver: bridge
+
+volumes:
+  mongodb_data:
+  redis_data:
+  minio_data:

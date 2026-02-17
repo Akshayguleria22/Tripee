@@ -1,0 +1,188 @@
+/* ============================================================
+   Tripee — Global Stylesheet
+   Tailwind CSS v4 + Multi-theme glassmorphism design system
+   ============================================================ */
+
+@import url('https://fonts.googleapis.com/css2?family=Poppins:wght@300;400;500;600;700;800&display=swap');
+@import "tailwindcss";
+@source "./**/*.{js,jsx,ts,tsx}";
+
+/* ---------- Custom Tailwind theme ---------- */
+@theme {
+  --color-primary: var(--primary);
+  --color-primary-dark: var(--primary-dark);
+  --color-primary-light: var(--primary-light);
+  --color-accent: var(--accent);
+  --color-accent-dark: var(--accent-dark);
+  --color-success: var(--t-success);
+  --color-warning: var(--t-warning);
+  --color-danger: var(--t-danger);
+  --color-surface: var(--surface);
+  --color-card: var(--card);
+  --color-muted: var(--text-muted);
+  --font-sans: 'Poppins', ui-sans-serif, system-ui, sans-serif;
+}
+
+/* ---------- Theme tokens ---------- */
+:root,
+[data-theme="dark"] {
+  --primary: #6366f1;
+  --primary-dark: #4f46e5;
+  --primary-light: #818cf8;
+  --accent: #ec4899;
+  --accent-dark: #db2777;
+  --t-success: #10b981;
+  --t-warning: #f59e0b;
+  --t-danger: #ef4444;
+
+  --background: #0f172a;
+  --surface: #1e293b;
+  --card: rgba(30, 41, 59, 0.65);
+  --text: #f8fafc;
+  --text-secondary: #94a3b8;
+  --text-muted: #64748b;
+
+  --glass-bg: rgba(255, 255, 255, 0.05);
+  --glass-bg-strong: rgba(255, 255, 255, 0.1);
+  --glass-border: rgba(255, 255, 255, 0.12);
+
+  --gradient-hero: linear-gradient(135deg, rgba(15, 23, 42, 0.92), rgba(30, 41, 59, 0.85));
+  --gradient-primary: linear-gradient(135deg, #6366f1, #4f46e5);
+  --gradient-accent: linear-gradient(135deg, #6366f1, #ec4899);
+
+  --shadow-card: 0 8px 32px rgba(0, 0, 0, 0.3);
+  --shadow-glow: 0 0 24px rgba(99, 102, 241, 0.35);
+  --radius: 1rem;
+}
+
+[data-theme="light"] {
+  --primary: #6366f1;
+  --primary-dark: #4f46e5;
+  --primary-light: #818cf8;
+  --accent: #ec4899;
+  --accent-dark: #db2777;
+
+  --background: #f1f5f9;
+  --surface: #ffffff;
+  --card: rgba(255, 255, 255, 0.7);
+  --text: #0f172a;
+  --text-secondary: #475569;
+  --text-muted: #94a3b8;
+
+  --glass-bg: rgba(255, 255, 255, 0.55);
+  --glass-bg-strong: rgba(255, 255, 255, 0.75);
+  --glass-border: rgba(0, 0, 0, 0.08);
+
+  --gradient-hero: linear-gradient(135deg, rgba(248, 250, 252, 0.9), rgba(241, 245, 249, 0.85));
+  --gradient-primary: linear-gradient(135deg, #6366f1, #4f46e5);
+  --gradient-accent: linear-gradient(135deg, #6366f1, #ec4899);
+
+  --shadow-card: 0 4px 24px rgba(0, 0, 0, 0.08);
+  --shadow-glow: 0 0 24px rgba(99, 102, 241, 0.2);
+}
+
+[data-theme="beach"] {
+  --primary: #0ea5e9;
+  --primary-dark: #0284c7;
+  --primary-light: #38bdf8;
+  --accent: #f97316;
+  --accent-dark: #ea580c;
+
+  --background: #0c4a6e;
+  --surface: #075985;
+  --card: rgba(7, 89, 133, 0.6);
+  --text: #f0f9ff;
+  --text-secondary: #bae6fd;
+  --text-muted: #7dd3fc;
+
+  --glass-bg: rgba(255, 255, 255, 0.08);
+  --glass-bg-strong: rgba(255, 255, 255, 0.14);
+  --glass-border: rgba(255, 255, 255, 0.15);
+
+  --gradient-hero: linear-gradient(135deg, rgba(12, 74, 110, 0.92), rgba(7, 89, 133, 0.85));
+  --gradient-primary: linear-gradient(135deg, #0ea5e9, #0284c7);
+  --gradient-accent: linear-gradient(135deg, #0ea5e9, #f97316);
+
+  --shadow-card: 0 8px 32px rgba(0, 0, 0, 0.25);
+  --shadow-glow: 0 0 24px rgba(14, 165, 233, 0.35);
+}
+
+[data-theme="mountain"] {
+  --primary: #059669;
+  --primary-dark: #047857;
+  --primary-light: #34d399;
+  --accent: #d97706;
+  --accent-dark: #b45309;
+
+  --background: #1a2e1a;
+  --surface: #2d4a2d;
+  --card: rgba(45, 74, 45, 0.6);
+  --text: #f0fdf4;
+  --text-secondary: #bbf7d0;
+  --text-muted: #86efac;
+
+  --glass-bg: rgba(255, 255, 255, 0.06);
+  --glass-bg-strong: rgba(255, 255, 255, 0.12);
+  --glass-border: rgba(255, 255, 255, 0.12);
+
+  --gradient-hero: linear-gradient(135deg, rgba(26, 46, 26, 0.92), rgba(45, 74, 45, 0.85));
+  --gradient-primary: linear-gradient(135deg, #059669, #047857);
+  --gradient-accent: linear-gradient(135deg, #059669, #d97706);
+
+  --shadow-card: 0 8px 32px rgba(0, 0, 0, 0.3);
+  --shadow-glow: 0 0 24px rgba(5, 150, 105, 0.35);
+}
+
+/* ---------- Base resets ---------- */
+*, *::before, *::after { box-sizing: border-box; }
+html { scroll-behavior: smooth; }
+html, body, #root { min-height: 100%; }
+
+body {
+  margin: 0;
+  font-family: 'Poppins', ui-sans-serif, system-ui, sans-serif;
+  background: var(--background);
+  color: var(--text);
+  line-height: 1.6;
+  overflow-x: hidden;
+  min-height: 100vh;
+  transition: background 0.4s ease, color 0.3s ease;
+}
+
+/* Ambient background glow */
+body::before {
+  content: '';
+  position: fixed;
+  inset: 0;
+  background:
+    radial-gradient(circle at 20% 50%, color-mix(in srgb, var(--primary) 10%, transparent) 0%, transparent 50%),
+    radial-gradient(circle at 80% 80%, color-mix(in srgb, var(--accent) 8%, transparent) 0%, transparent 50%);
+  z-index: -1;
+  pointer-events: none;
+}
+
+/* Scrollbar */
+::-webkit-scrollbar { width: 8px; }
+::-webkit-scrollbar-track { background: var(--surface); }
+::-webkit-scrollbar-thumb { background: var(--primary); border-radius: 999px; }
+::-webkit-scrollbar-thumb:hover { background: var(--primary-dark); }
+
+a { color: var(--primary-light); text-decoration: none; transition: color 0.15s ease; }
+a:hover { color: var(--primary); }
+
+button, input, textarea, select { font-family: inherit; }
+button { cursor: pointer; }
+
+/* Spinner animation */
+@keyframes spin { to { transform: rotate(360deg); } }
+
+/* Shimmer skeleton */
+@keyframes shimmer {
+  0% { background-position: -200% 0; }
+  100% { background-position: 200% 0; }
+}
+
+@keyframes float {
+  0%, 100% { transform: translateY(0px); }
+  50% { transform: translateY(-10px); }
+}

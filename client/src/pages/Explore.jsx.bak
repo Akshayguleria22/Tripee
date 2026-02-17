@@ -1,0 +1,364 @@
+import { useState, useEffect, useRef, useCallback } from 'react';
+import { useNavigate, useSearchParams } from 'react-router-dom';
+import { motion, AnimatePresence } from 'framer-motion';
+import { Search, ArrowDownAZ, Loader, SearchX, Plus, Sparkles } from 'lucide-react';
+import toast from 'react-hot-toast';
+import { artifactAPI, aiAPI } from '../services/api';
+import { handleApiResponse, toastError } from '../utils/apiHelpers';
+import { useDebounce } from '../hooks/useDebounce';
+import { useAuth } from '../context/AuthContext';
+import PageTransition from '../components/layout/PageTransition';
+import { DestinationCard, LoadingSkeleton, GlassCard, CulturalContextModal } from '../components/ui';
+import AddToTripModal from '../components/trip/AddToTripModal';
+
+const FAVORITES_KEY = 'favoriteArtifactIds';
+const readFavs = () => { try { const p = JSON.parse(localStorage.getItem(FAVORITES_KEY)); return Array.isArray(p) ? p : []; } catch { return []; } };
+const writeFavs = (ids) => localStorage.setItem(FAVORITES_KEY, JSON.stringify(ids));
+
+const categories = [
+  'all', 'sculpture', 'painting', 'artifact', 'architecture',
+  'manuscript', 'textile', 'ceramic', 'jewelry', 'weapon', 'tool',
+];
+
+const SORT_OPTIONS = [
+  { value: 'createdAt:desc', label: 'Newest' },
+  { value: 'createdAt:asc',  label: 'Oldest' },
+  { value: 'title:asc',      label: 'A → Z' },
+  { value: 'title:desc',     label: 'Z → A' },
+  { value: 'averageRating:desc', label: 'Top Rated' },
+];
+
+const PAGE_SIZE = 20;
+
+const Explore = () => {
+  const { isAuthenticated } = useAuth();
+  const navigate = useNavigate();
+  const [searchParams, setSearchParams] = useSearchParams();
+
+  /* ---------- filter state (initialised from URL) ---------- */
+  const [searchInput, setSearchInput] = useState(searchParams.get('q') || '');
+  const [category, setCategory]       = useState(searchParams.get('category') || 'all');
+  const [sort, setSort]               = useState(searchParams.get('sort') || 'createdAt:desc');
+  const [favIds, setFavIds]           = useState(() => readFavs());
+
+  /* ---------- data state ---------- */
+  const [artifacts, setArtifacts] = useState([]);
+  const [loading, setLoading]     = useState(true);
+  const [loadingMore, setLoadingMore] = useState(false);
+  const [error, setError]         = useState(null);
+  const [page, setPage]           = useState(1);
+  const [hasMore, setHasMore]     = useState(false);
+  const [total, setTotal]         = useState(0);
+
+  const debouncedSearch = useDebounce(searchInput, 400);
+  const observerRef = useRef(null);
+  const bottomRef   = useRef(null);
+
+  /* ---------- sync URL query params ---------- */
+  useEffect(() => {
+    const params = {};
+    if (debouncedSearch)           params.q = debouncedSearch;
+    if (category !== 'all')        params.category = category;
+    if (sort !== 'createdAt:desc') params.sort = sort;
+    setSearchParams(params, { replace: true });
+  }, [debouncedSearch, category, sort, setSearchParams]);
+
+  /* ---------- fetch ---------- */
+  const fetchArtifacts = useCallback(async (pageNum = 1, append = false) => {
+    try {
+      if (pageNum === 1) { setLoading(true); setError(null); }
+      else setLoadingMore(true);
+
+      const [sortBy, order] = sort.split(':');
+      const params = { page: pageNum, limit: PAGE_SIZE, sortBy, order };
+      if (debouncedSearch)    params.search   = debouncedSearch;
+      if (category !== 'all') params.category = category;
+
+      const res  = await artifactAPI.getAll(params);
+      const data = handleApiResponse(res);
+      const list       = data?.artifacts || [];
+      const pagination = data?.pagination || {};
+
+      setArtifacts(prev => append ? [...prev, ...list] : list);
+      setTotal(pagination.total ?? list.length);
+      setHasMore(pageNum < (pagination.pages ?? 1));
+      setPage(pageNum);
+    } catch (err) {
+      setError('Failed to load artifacts');
+      toastError(err, 'Failed to load artifacts');
+    } finally {
+      setLoading(false);
+      setLoadingMore(false);
+    }
+  }, [debouncedSearch, category, sort]);
+
+  /* re-fetch from page 1 when filters change */
+  useEffect(() => { fetchArtifacts(1, false); }, [fetchArtifacts]);
+
+  /* ---------- infinite-scroll observer ---------- */
+  useEffect(() => {
+    if (observerRef.current) observerRef.current.disconnect();
+
+    observerRef.current = new IntersectionObserver(
+      ([entry]) => {
+        if (entry.isIntersecting && hasMore && !loading && !loadingMore) {
+          fetchArtifacts(page + 1, true);
+        }
+      },
+      { threshold: 0.1 },
+    );
+
+    if (bottomRef.current) observerRef.current.observe(bottomRef.current);
+    return () => observerRef.current?.disconnect();
+  }, [hasMore, loading, loadingMore, page, fetchArtifacts]);
+
+  /* ---------- favorites toggle ---------- */
+  const toggleFav = (id) => {
+    if (!isAuthenticated) {
+      toast('Please log in to use favorites', { icon: '🔒' });
+      navigate('/login?returnTo=/explore');
+      return;
+    }
+    const removing = favIds.includes(id);
+    const next = removing ? favIds.filter(x => x !== id) : [...favIds, id];
+    setFavIds(next);
+    writeFavs(next);
+    toast.success(removing ? 'Removed from favorites' : 'Added to favorites');
+  };
+
+  /* ---------- "Add to Trip" modal state ---------- */
+  const [tripModalOpen, setTripModalOpen] = useState(false);
+  const [tripModalItem, setTripModalItem] = useState(null);
+
+  const openAddToTrip = (artifact) => {
+    if (!isAuthenticated) {
+      toast('Please log in to add artifacts to your trip', { icon: '🔒' });
+      navigate('/login?returnTo=/explore');
+      return;
+    }
+    setTripModalItem({
+      type: 'artifact',
+      referenceId: artifact._id,
+      name: artifact.title,
+      description: artifact.description,
+    });
+    setTripModalOpen(true);
+  };
+
+  /* ---------- AI Cultural Context modal state ---------- */
+  const [aiModalOpen, setAiModalOpen] = useState(false);
+  const [aiLoading, setAiLoading]     = useState(false);
+  const [aiData, setAiData]           = useState(null);
+  const [aiError, setAiError]         = useState(null);
+  const [aiItemName, setAiItemName]   = useState('');
+
+  const openAiContext = async (artifact) => {
+    setAiItemName(artifact.title);
+    setAiData(null);
+    setAiError(null);
+    setAiModalOpen(true);
+    setAiLoading(true);
+    try {
+      const res = await aiAPI.getCulturalContext({
+        name: artifact.title,
+        type: 'artifact',
+        description: artifact.description || artifact.category || '',
+      });
+      const data = res.data?.data || res.data;
+      setAiData(data);
+    } catch (err) {
+      setAiError('Failed to load cultural context. Please try again.');
+      toastError(err, 'AI context failed');
+    } finally {
+      setAiLoading(false);
+    }
+  };
+
+  /* ---------- render ---------- */
+  return (
+    <PageTransition>
+      {/* Hero */}
+      <section className="relative -mt-20 h-72 flex items-end overflow-hidden">
+        <img src="https://images.unsplash.com/photo-1518998053901-5348d3961a04?q=80&w=2000&auto=format&fit=crop" alt="" className="absolute inset-0 w-full h-full object-cover" />
+        <div className="absolute inset-0 bg-gradient-to-t from-[var(--background)] via-[var(--background)]/60 to-transparent" />
+        <div className="relative z-10 max-w-7xl mx-auto px-6 pb-8 w-full">
+          <h1 className="text-3xl sm:text-4xl font-bold text-[var(--text)]">
+            Explore <span className="bg-gradient-to-r from-[var(--primary)] to-[var(--accent)] bg-clip-text text-transparent">Cultural Treasures</span>
+          </h1>
+          <p className="text-[var(--text-secondary)] mt-1">Discover artifacts from around the world</p>
+        </div>
+      </section>
+
+      <div className="max-w-7xl mx-auto px-6 mt-8 space-y-6">
+        {/* Search + Sort */}
+        <div className="flex flex-col sm:flex-row gap-4">
+          <div className="relative flex-1">
+            <Search size={18} className="absolute left-4 top-1/2 -translate-y-1/2 text-[var(--text-muted)]" />
+            <input
+              type="text"
+              placeholder="Search artifacts..."
+              value={searchInput}
+              onChange={e => setSearchInput(e.target.value)}
+              className="w-full pl-11 pr-4 py-3 text-sm bg-[var(--glass-bg)] backdrop-blur-sm border border-[var(--glass-border)] rounded-xl text-[var(--text)] placeholder:text-[var(--text-muted)] focus:outline-none focus:ring-2 focus:ring-[var(--primary)]/50 transition-all"
+            />
+            {searchInput && (
+              <button
+                onClick={() => setSearchInput('')}
+                className="absolute right-3 top-1/2 -translate-y-1/2 text-[var(--text-muted)] hover:text-[var(--text)] transition-colors text-xs"
+              >
+                ✕
+              </button>
+            )}
+          </div>
+
+          {/* Sort dropdown */}
+          <div className="relative">
+            <ArrowDownAZ size={16} className="absolute left-4 top-1/2 -translate-y-1/2 text-[var(--text-muted)] pointer-events-none" />
+            <select
+              value={sort}
+              onChange={e => setSort(e.target.value)}
+              className="appearance-none pl-11 pr-8 py-3 text-sm bg-[var(--glass-bg)] border border-[var(--glass-border)] rounded-xl text-[var(--text)] focus:outline-none focus:ring-2 focus:ring-[var(--primary)]/50 transition-all cursor-pointer"
+            >
+              {SORT_OPTIONS.map(o => <option key={o.value} value={o.value}>{o.label}</option>)}
+            </select>
+          </div>
+        </div>
+
+        {/* Category chips */}
+        <div className="flex gap-2 overflow-x-auto pb-2 scrollbar-none">
+          {categories.map(c => (
+            <motion.button key={c} whileHover={{ scale: 1.05 }} whileTap={{ scale: 0.95 }}
+              onClick={() => setCategory(c)}
+              className={`shrink-0 px-4 py-2 text-sm font-medium rounded-full border transition-all capitalize
+                ${category === c
+                  ? 'bg-[var(--primary)] text-white border-[var(--primary)] shadow-[var(--shadow-glow)]'
+                  : 'bg-[var(--glass-bg)] text-[var(--text-secondary)] border-[var(--glass-border)] hover:border-[var(--primary)]/40'}
+              `}
+            >
+              {c === 'all' ? 'All' : c}
+            </motion.button>
+          ))}
+        </div>
+
+        {/* Count */}
+        {!loading && !error && (
+          <p className="text-sm text-[var(--text-muted)]">
+            {total} artifact{total !== 1 ? 's' : ''} found
+          </p>
+        )}
+
+        {/* Error state */}
+        {error && !loading && (
+          <GlassCard className="text-center py-12" hover={false}>
+            <SearchX size={40} className="mx-auto text-red-400 mb-3" />
+            <p className="text-lg font-medium text-[var(--text)] mb-2">{error}</p>
+            <button
+              onClick={() => fetchArtifacts(1, false)}
+              className="mt-2 px-5 py-2 text-sm font-medium bg-[var(--primary)] text-white rounded-xl hover:opacity-90 transition-opacity"
+            >
+              Try Again
+            </button>
+          </GlassCard>
+        )}
+
+        {/* Grid */}
+        {loading ? (
+          <div className="grid sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-6">
+            <LoadingSkeleton type="card" count={8} />
+          </div>
+        ) : !error && artifacts.length === 0 ? (
+          <GlassCard className="text-center py-16" hover={false}>
+            <SearchX size={48} className="mx-auto text-[var(--text-muted)] mb-4" />
+            <p className="text-lg font-medium text-[var(--text)]">No artifacts found</p>
+            <p className="text-sm text-[var(--text-muted)] mt-1">Try adjusting your search or filters</p>
+            {(debouncedSearch || category !== 'all') && (
+              <button
+                onClick={() => { setSearchInput(''); setCategory('all'); }}
+                className="mt-4 px-5 py-2 text-sm font-medium bg-[var(--glass-bg)] border border-[var(--glass-border)] rounded-xl text-[var(--text-secondary)] hover:border-[var(--primary)]/40 transition-all"
+              >
+                Clear Filters
+              </button>
+            )}
+          </GlassCard>
+        ) : !error && (
+          <>
+            <div className="grid sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-6">
+              <AnimatePresence>
+                {artifacts.map((a, i) => (
+                  <div key={a._id} className="relative group/card">
+                    <DestinationCard
+                      id={a._id}
+                      image={a.imageUrl || a.images?.[0]?.thumbnailUrl || a.images?.[0]?.url}
+                      title={a.title}
+                      location={a.place?.name || a.originCountry || 'Unknown'}
+                      rating={a.averageRating}
+                      era={a.era || a.yearCreated}
+                      category={a.category}
+                      isFavorite={isAuthenticated && favIds.includes(a._id)}
+                      onToggleFavorite={isAuthenticated ? toggleFav : undefined}
+                      index={i}
+                    />
+                    {/* Add to Trip button */}
+                    {isAuthenticated && (
+                      <motion.button
+                        whileHover={{ scale: 1.1 }}
+                        whileTap={{ scale: 0.9 }}
+                        onClick={() => openAddToTrip(a)}
+                        title="Add to trip"
+                        className="absolute bottom-3 right-3 z-10 p-2 rounded-full bg-[var(--primary)] text-white shadow-lg opacity-0 group-hover/card:opacity-100 transition-opacity duration-200"
+                      >
+                        <Plus size={16} />
+                      </motion.button>
+                    )}
+                    {/* AI Cultural Context button */}
+                    <motion.button
+                      whileHover={{ scale: 1.1 }}
+                      whileTap={{ scale: 0.9 }}
+                      onClick={() => openAiContext(a)}
+                      title="AI Cultural Context"
+                      className="absolute bottom-3 left-3 z-10 p-2 rounded-full bg-gradient-to-r from-purple-600 to-indigo-600 text-white shadow-lg opacity-0 group-hover/card:opacity-100 transition-opacity duration-200"
+                    >
+                      <Sparkles size={16} />
+                    </motion.button>
+                  </div>
+                ))}
+              </AnimatePresence>
+            </div>
+
+            {/* Infinite-scroll sentinel */}
+            <div ref={bottomRef} className="h-4" />
+
+            {loadingMore && (
+              <div className="flex justify-center py-6">
+                <Loader size={24} className="animate-spin text-[var(--primary)]" />
+              </div>
+            )}
+
+            {!hasMore && artifacts.length > 0 && (
+              <p className="text-center text-sm text-[var(--text-muted)] py-4">You've reached the end</p>
+            )}
+          </>
+        )}
+      </div>
+
+      {/* Add to Trip Modal */}
+      <AddToTripModal
+        open={tripModalOpen}
+        onClose={() => setTripModalOpen(false)}
+        item={tripModalItem}
+      />
+
+      {/* AI Cultural Context Modal */}
+      <CulturalContextModal
+        isOpen={aiModalOpen}
+        onClose={() => setAiModalOpen(false)}
+        data={aiData}
+        loading={aiLoading}
+        error={aiError}
+        itemName={aiItemName}
+      />
+    </PageTransition>
+  );
+};
+
+export default Explore;

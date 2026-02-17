@@ -1,0 +1,532 @@
+require('dotenv').config();
+const mongoose = require('mongoose');
+const User = require('../models/User');
+const Artifact = require('../models/Artifact');
+const Place = require('../models/Place');
+const Review = require('../models/Review');
+
+const connectDB = async () => {
+	await mongoose.connect(process.env.MONGODB_URI || 'mongodb://localhost:27017/tripee');
+	console.log('✅ MongoDB connected');
+};
+
+const seedData = async () => {
+	try {
+		await connectDB();
+
+		// Clear existing data
+		console.log('🗑️  Clearing existing data...');
+		await Promise.all([
+			User.deleteMany({}),
+			Artifact.deleteMany({}),
+			Place.deleteMany({}),
+			Review.deleteMany({}),
+		]);
+		await Review.syncIndexes();
+
+		// ── Users ──────────────────────────────────────────
+		console.log('👤 Creating users...');
+		const admin = await User.create({
+			email: 'admin@tripee.com',
+			password: 'admin123',
+			name: 'Admin User',
+			role: 'admin',
+			emailVerified: true,
+			provider: 'email',
+		});
+
+		const demoUser = await User.create({
+			email: 'demo@tripee.com',
+			password: 'demo123',
+			name: 'Demo User',
+			role: 'user',
+			emailVerified: true,
+			provider: 'email',
+		});
+
+		// ── Places ─────────────────────────────────────────
+		console.log('🏛️  Creating places...');
+		const places = {};
+
+		places.britishMuseum = await Place.create({
+			name: 'British Museum',
+			type: 'museum',
+			description: 'A public museum dedicated to human history, art and culture. One of the largest and most comprehensive museums in the world.',
+			address: 'Great Russell St, Bloomsbury',
+			city: 'London',
+			country: 'United Kingdom',
+			postalCode: 'WC1B 3DG',
+			location: { type: 'Point', coordinates: [-0.1270, 51.5194] },
+			imageUrl: 'https://images.unsplash.com/photo-1584991687588-40591e8d3986?w=600&q=75',
+			contact: { phone: '+44 20 7323 8299', website: 'https://www.britishmuseum.org' },
+			admission: { isFree: true },
+			amenities: ['wifi', 'cafe', 'gift_shop', 'restroom', 'wheelchair_accessible'],
+			rating: { average: 4.7, count: 250 },
+			status: 'active',
+			createdBy: admin._id,
+		});
+
+		places.louvre = await Place.create({
+			name: 'Louvre Museum',
+			type: 'museum',
+			description: 'The world\'s most-visited museum and a historic landmark in Paris, home to the Mona Lisa and Venus de Milo.',
+			address: 'Rue de Rivoli',
+			city: 'Paris',
+			country: 'France',
+			postalCode: '75001',
+			location: { type: 'Point', coordinates: [2.3376, 48.8606] },
+			imageUrl: 'https://images.unsplash.com/photo-1499856871958-5b9627545d1a?w=600&q=75',
+			contact: { website: 'https://www.louvre.fr' },
+			admission: { isFree: false, price: { adult: 17, child: 0, currency: 'EUR' } },
+			amenities: ['wifi', 'cafe', 'gift_shop', 'restroom', 'wheelchair_accessible', 'audio_guide'],
+			rating: { average: 4.8, count: 320 },
+			status: 'active',
+			createdBy: admin._id,
+		});
+
+		places.uffizi = await Place.create({
+			name: 'Uffizi Gallery',
+			type: 'gallery',
+			description: 'A prominent art museum located in the historic centre of Florence, Italy. It is one of the most famous art galleries in the world.',
+			address: 'Piazzale degli Uffizi 6',
+			city: 'Florence',
+			country: 'Italy',
+			postalCode: '50122',
+			location: { type: 'Point', coordinates: [11.2558, 43.7678] },
+			imageUrl: 'https://images.unsplash.com/photo-1541370976299-4d24ebbc9077?w=600&q=75',
+			contact: { website: 'https://www.uffizi.it' },
+			admission: { isFree: false, price: { adult: 20, child: 0, currency: 'EUR' } },
+			amenities: ['wifi', 'cafe', 'gift_shop', 'restroom', 'audio_guide'],
+			rating: { average: 4.7, count: 180 },
+			status: 'active',
+			createdBy: admin._id,
+		});
+
+		places.acropolis = await Place.create({
+			name: 'Acropolis Museum',
+			type: 'museum',
+			description: 'Archaeological museum focused on the findings of the Acropolis of Athens, home to masterpieces of ancient Greek art.',
+			address: 'Dionysiou Areopagitou 15',
+			city: 'Athens',
+			country: 'Greece',
+			postalCode: '117 42',
+			location: { type: 'Point', coordinates: [23.7285, 37.9686] },
+			imageUrl: 'https://images.unsplash.com/photo-1555993539-1732b0258235?w=600&q=75',
+			contact: { website: 'https://www.theacropolismuseum.gr' },
+			admission: { isFree: false, price: { adult: 10, child: 0, currency: 'EUR' } },
+			amenities: ['wifi', 'cafe', 'gift_shop', 'restroom', 'wheelchair_accessible'],
+			rating: { average: 4.6, count: 140 },
+			status: 'active',
+			createdBy: admin._id,
+		});
+
+		places.egyptian = await Place.create({
+			name: 'Egyptian Museum',
+			type: 'museum',
+			description: 'The Museum of Egyptian Antiquities houses the world\'s largest collection of Pharaonic antiquities.',
+			address: 'Tahrir Square',
+			city: 'Cairo',
+			country: 'Egypt',
+			postalCode: '11511',
+			location: { type: 'Point', coordinates: [31.2336, 30.0478] },
+			imageUrl: 'https://images.unsplash.com/photo-1572252009286-268acec5ca0a?w=600&q=75',
+			contact: { website: 'https://www.egyptianmuseum.org' },
+			admission: { isFree: false, price: { adult: 200, child: 100, currency: 'EGP' } },
+			amenities: ['gift_shop', 'restroom', 'guided_tour'],
+			rating: { average: 4.5, count: 200 },
+			status: 'active',
+			createdBy: admin._id,
+		});
+
+		places.met = await Place.create({
+			name: 'The Metropolitan Museum of Art',
+			type: 'museum',
+			description: 'The largest art museum in the Americas, with a collection spanning 5,000 years of world culture.',
+			address: '1000 5th Ave',
+			city: 'New York',
+			country: 'United States',
+			postalCode: '10028',
+			location: { type: 'Point', coordinates: [-73.9632, 40.7794] },
+			imageUrl: 'https://images.unsplash.com/photo-1570913149827-d2ac84ab3f9a?w=600&q=75',
+			contact: { website: 'https://www.metmuseum.org' },
+			admission: { isFree: false, price: { adult: 30, child: 0, currency: 'USD' } },
+			amenities: ['wifi', 'cafe', 'gift_shop', 'restroom', 'wheelchair_accessible', 'audio_guide'],
+			rating: { average: 4.8, count: 350 },
+			status: 'active',
+			createdBy: admin._id,
+		});
+
+		places.tajMahal = await Place.create({
+			name: 'Taj Mahal',
+			type: 'monument',
+			description: 'An ivory-white marble mausoleum on the right bank of the river Yamuna in Agra, India. One of the New Seven Wonders of the World.',
+			address: 'Dharmapuri, Forest Colony',
+			city: 'Agra',
+			country: 'India',
+			postalCode: '282001',
+			location: { type: 'Point', coordinates: [78.0421, 27.1751] },
+			imageUrl: 'https://images.unsplash.com/photo-1564507592333-c60657eea523?w=600&q=75',
+			contact: { website: 'https://www.tajmahal.gov.in' },
+			admission: { isFree: false, price: { adult: 1100, child: 0, currency: 'INR' } },
+			amenities: ['restroom', 'guided_tour'],
+			rating: { average: 4.9, count: 500 },
+			status: 'active',
+			createdBy: admin._id,
+		});
+
+		places.kyotoTemple = await Place.create({
+			name: 'Kinkaku-ji (Golden Pavilion)',
+			type: 'landmark',
+			description: 'A Zen Buddhist temple in Kyoto, Japan. It is one of the most popular buildings in Japan, attracting many visitors annually.',
+			address: '1 Kinkakujicho, Kita Ward',
+			city: 'Kyoto',
+			country: 'Japan',
+			postalCode: '603-8361',
+			location: { type: 'Point', coordinates: [135.7292, 35.0394] },
+			imageUrl: 'https://images.unsplash.com/photo-1493976040374-85c8e12f0c0e?w=600&q=75',
+			contact: { website: 'https://www.shokoku-ji.jp/kinkakuji/' },
+			admission: { isFree: false, price: { adult: 400, child: 300, currency: 'JPY' } },
+			amenities: ['restroom', 'gift_shop'],
+			rating: { average: 4.7, count: 280 },
+			status: 'active',
+			createdBy: admin._id,
+		});
+
+		// ── Artifacts ──────────────────────────────────────
+		console.log('🗿 Creating artifacts...');
+
+		const artifactData = [
+			// British Museum
+			{
+				title: 'Rosetta Stone',
+				description: 'A granodiorite stele inscribed with three versions of a decree issued in Memphis, Egypt in 196 BC. The top and middle texts are in Ancient Egyptian using hieroglyphic and Demotic scripts, while the bottom is in Ancient Greek. It was the key to deciphering Egyptian hieroglyphs.',
+				originCountry: 'Egypt',
+				era: 'Ptolemaic Period',
+				yearCreated: '196 BC',
+				medium: 'Granodiorite',
+				dimensions: { height: 112.3, width: 75.7, depth: 28.4, unit: 'cm' },
+				imageUrl: 'https://upload.wikimedia.org/wikipedia/commons/thumb/2/23/Rosetta_Stone.JPG/440px-Rosetta_Stone.JPG',
+				tags: ['stone', 'inscription', 'egypt', 'hieroglyphics', 'ancient'],
+				category: 'artifact',
+				place: { name: 'British Museum', placeId: places.britishMuseum._id, location: places.britishMuseum.location },
+				ticketing: { required: false },
+				visiting: { hours: '10:00 AM - 5:30 PM', averageDuration: 30 },
+				averageRating: 4.8,
+				reviewCount: 45,
+				viewCount: 1200,
+			},
+			{
+				title: 'Elgin Marbles (Parthenon Sculptures)',
+				description: 'A collection of Classical Greek marble sculptures made under the supervision of the architect and sculptor Phidias and his assistants. They were originally part of the Parthenon temple and other buildings on the Acropolis of Athens.',
+				originCountry: 'Greece',
+				era: 'Classical Greece',
+				yearCreated: '447-432 BC',
+				medium: 'Marble',
+				imageUrl: 'https://upload.wikimedia.org/wikipedia/commons/thumb/3/3a/Elgin_Marbles_British_Museum.jpg/640px-Elgin_Marbles_British_Museum.jpg',
+				tags: ['sculpture', 'marble', 'greek', 'parthenon', 'classical'],
+				category: 'sculpture',
+				place: { name: 'British Museum', placeId: places.britishMuseum._id, location: places.britishMuseum.location },
+				ticketing: { required: false },
+				visiting: { hours: '10:00 AM - 5:30 PM', averageDuration: 45 },
+				averageRating: 4.6,
+				reviewCount: 38,
+				viewCount: 900,
+			},
+			{
+				title: 'Lewis Chessmen',
+				description: 'A group of 12th-century chess pieces carved from walrus ivory and whale teeth discovered on the Isle of Lewis, Scotland. They are among the most iconic artefacts of the medieval world.',
+				originCountry: 'Norway/Scotland',
+				era: 'Medieval',
+				yearCreated: '1150-1200',
+				medium: 'Walrus ivory, whale teeth',
+				imageUrl: 'https://upload.wikimedia.org/wikipedia/commons/thumb/f/f9/Lewis_Chessmen_Overview.jpg/640px-Lewis_Chessmen_Overview.jpg',
+				tags: ['chess', 'ivory', 'medieval', 'viking', 'scottish'],
+				category: 'artifact',
+				place: { name: 'British Museum', placeId: places.britishMuseum._id, location: places.britishMuseum.location },
+				ticketing: { required: false },
+				visiting: { hours: '10:00 AM - 5:30 PM', averageDuration: 20 },
+				averageRating: 4.5,
+				reviewCount: 22,
+				viewCount: 600,
+			},
+
+			// Louvre
+			{
+				title: 'Mona Lisa',
+				description: 'The Mona Lisa is a half-length portrait painting by Italian artist Leonardo da Vinci. Considered an archetypal masterpiece of the Italian Renaissance, it is the most famous painting in the world and has been described as the best known, the most visited, and the most written about work of art.',
+				originCountry: 'Italy',
+				era: 'Renaissance',
+				yearCreated: '1503-1519',
+				artist: 'Leonardo da Vinci',
+				medium: 'Oil on poplar panel',
+				dimensions: { height: 77, width: 53, unit: 'cm' },
+				imageUrl: 'https://upload.wikimedia.org/wikipedia/commons/thumb/e/ec/Mona_Lisa%2C_by_Leonardo_da_Vinci%2C_from_C2RMF_retouched.jpg/400px-Mona_Lisa%2C_by_Leonardo_da_Vinci%2C_from_C2RMF_retouched.jpg',
+				tags: ['painting', 'renaissance', 'italy', 'leonardo da vinci', 'portrait'],
+				category: 'painting',
+				place: { name: 'Louvre Museum', placeId: places.louvre._id, location: places.louvre.location },
+				ticketing: { required: true, price: { amount: 17, currency: 'EUR' } },
+				visiting: { hours: '9:00 AM - 6:00 PM (Closed Tuesdays)', bestTimeToVisit: 'Early morning or late afternoon', averageDuration: 15 },
+				averageRating: 4.9,
+				reviewCount: 120,
+				viewCount: 5000,
+			},
+			{
+				title: 'Venus de Milo',
+				description: 'An ancient Greek sculpture created between 150 and 125 BC, depicting Aphrodite, the Greek goddess of love and beauty. Famous for its missing arms, it is one of the most celebrated works of ancient Greek sculpture.',
+				originCountry: 'Greece',
+				era: 'Hellenistic',
+				yearCreated: '150-125 BC',
+				medium: 'Parian marble',
+				dimensions: { height: 203, unit: 'cm' },
+				imageUrl: 'https://upload.wikimedia.org/wikipedia/commons/thumb/0/0c/Venus_de_Milo_Louvre_Ma399_n4.jpg/360px-Venus_de_Milo_Louvre_Ma399_n4.jpg',
+				tags: ['sculpture', 'marble', 'greek', 'hellenistic', 'aphrodite'],
+				category: 'sculpture',
+				place: { name: 'Louvre Museum', placeId: places.louvre._id, location: places.louvre.location },
+				ticketing: { required: true, price: { amount: 17, currency: 'EUR' } },
+				visiting: { hours: '9:00 AM - 6:00 PM (Closed Tuesdays)', averageDuration: 20 },
+				averageRating: 4.7,
+				reviewCount: 85,
+				viewCount: 3200,
+			},
+			{
+				title: 'Winged Victory of Samothrace',
+				description: 'A marble sculpture of Nike, the Greek goddess of Victory, created around 190 BC. It is one of the most celebrated sculptures in the world and has been prominently displayed at the Louvre since 1884.',
+				originCountry: 'Greece',
+				era: 'Hellenistic',
+				yearCreated: '190 BC',
+				medium: 'Parian marble',
+				dimensions: { height: 244, unit: 'cm' },
+				imageUrl: 'https://upload.wikimedia.org/wikipedia/commons/thumb/5/5f/Victoire_de_Samothrace_-_vue_de_trois-quart_gauche%2C_gros_plan_de_la_statue_%28bg_uniformis%C3%A9%29.jpg/420px-Victoire_de_Samothrace.jpg',
+				tags: ['sculpture', 'marble', 'greek', 'hellenistic', 'nike', 'victory'],
+				category: 'sculpture',
+				place: { name: 'Louvre Museum', placeId: places.louvre._id, location: places.louvre.location },
+				ticketing: { required: true, price: { amount: 17, currency: 'EUR' } },
+				visiting: { hours: '9:00 AM - 6:00 PM (Closed Tuesdays)', averageDuration: 15 },
+				averageRating: 4.8,
+				reviewCount: 72,
+				viewCount: 2800,
+			},
+
+			// Uffizi
+			{
+				title: 'The Birth of Venus',
+				description: 'A painting by Italian artist Sandro Botticelli, probably executed in the mid-1480s. It depicts the goddess Venus arriving at the shore after her birth, emerging from sea foam.',
+				originCountry: 'Italy',
+				era: 'Renaissance',
+				yearCreated: '1484-1486',
+				artist: 'Sandro Botticelli',
+				medium: 'Tempera on canvas',
+				dimensions: { height: 172.5, width: 278.9, unit: 'cm' },
+				imageUrl: 'https://upload.wikimedia.org/wikipedia/commons/thumb/0/0b/Sandro_Botticelli_-_La_nascita_di_Venere_-_Google_Art_Project_-_edited.jpg/600px-Sandro_Botticelli_-_La_nascita_di_Venere.jpg',
+				tags: ['painting', 'renaissance', 'italy', 'botticelli', 'mythology', 'venus'],
+				category: 'painting',
+				place: { name: 'Uffizi Gallery', placeId: places.uffizi._id, location: places.uffizi.location },
+				ticketing: { required: true, price: { amount: 20, currency: 'EUR' } },
+				visiting: { hours: '8:15 AM - 6:50 PM (Closed Mondays)', averageDuration: 15 },
+				averageRating: 4.8,
+				reviewCount: 65,
+				viewCount: 2100,
+			},
+			{
+				title: 'Primavera (Allegory of Spring)',
+				description: 'A large tempera painting by Italian Renaissance artist Sandro Botticelli. It has been described as one of the most written about and most controversial paintings in the world.',
+				originCountry: 'Italy',
+				era: 'Renaissance',
+				yearCreated: '1477-1482',
+				artist: 'Sandro Botticelli',
+				medium: 'Tempera on panel',
+				dimensions: { height: 202, width: 314, unit: 'cm' },
+				imageUrl: 'https://upload.wikimedia.org/wikipedia/commons/thumb/3/3c/Botticelli-primavera.jpg/600px-Botticelli-primavera.jpg',
+				tags: ['painting', 'renaissance', 'italy', 'botticelli', 'allegory', 'spring'],
+				category: 'painting',
+				place: { name: 'Uffizi Gallery', placeId: places.uffizi._id, location: places.uffizi.location },
+				ticketing: { required: true, price: { amount: 20, currency: 'EUR' } },
+				visiting: { hours: '8:15 AM - 6:50 PM (Closed Mondays)', averageDuration: 15 },
+				averageRating: 4.7,
+				reviewCount: 50,
+				viewCount: 1800,
+			},
+
+			// Egyptian Museum
+			{
+				title: 'Mask of Tutankhamun',
+				description: 'The death mask of Egyptian pharaoh Tutankhamun, made of 11 kg of solid gold and decorated with precious stones. It was discovered by Howard Carter in 1925.',
+				originCountry: 'Egypt',
+				era: 'New Kingdom',
+				yearCreated: '1323 BC',
+				medium: 'Solid gold, lapis lazuli, obsidian, turquoise',
+				imageUrl: 'https://upload.wikimedia.org/wikipedia/commons/thumb/2/27/CairoEgMuseumTaworworworworworworwor.jpg/420px-CairoEgMuseumTaworworworworworworwor.jpg',
+				tags: ['gold', 'mask', 'pharaoh', 'tutankhamun', 'death mask', 'egyptian'],
+				category: 'artifact',
+				place: { name: 'Egyptian Museum', placeId: places.egyptian._id, location: places.egyptian.location },
+				ticketing: { required: true, price: { amount: 200, currency: 'EGP' } },
+				visiting: { hours: '9:00 AM - 5:00 PM', averageDuration: 20 },
+				averageRating: 4.9,
+				reviewCount: 95,
+				viewCount: 4200,
+			},
+			{
+				title: 'Great Sphinx Model',
+				description: 'A scale model of the Great Sphinx of Giza, the limestone statue of a mythical creature with the head of a human and the body of a lion. The original dates from around 2500 BC.',
+				originCountry: 'Egypt',
+				era: 'Old Kingdom',
+				yearCreated: '2500 BC',
+				medium: 'Limestone',
+				imageUrl: 'https://images.unsplash.com/photo-1568322445389-f64ac2515020?w=600&q=75',
+				tags: ['sphinx', 'limestone', 'egyptian', 'ancient', 'mythology'],
+				category: 'sculpture',
+				place: { name: 'Egyptian Museum', placeId: places.egyptian._id, location: places.egyptian.location },
+				ticketing: { required: true, price: { amount: 200, currency: 'EGP' } },
+				visiting: { hours: '9:00 AM - 5:00 PM', averageDuration: 15 },
+				averageRating: 4.4,
+				reviewCount: 30,
+				viewCount: 800,
+			},
+
+			// Metropolitan Museum
+			{
+				title: 'Temple of Dendur',
+				description: 'An ancient Egyptian temple from around 15 BC, given to the United States by Egypt in 1965. It is now displayed in a massive glass-walled gallery at The Met.',
+				originCountry: 'Egypt',
+				era: 'Roman Period',
+				yearCreated: '15 BC',
+				medium: 'Aeolian sandstone',
+				imageUrl: 'https://images.unsplash.com/photo-1570913149827-d2ac84ab3f9a?w=600&q=75',
+				tags: ['temple', 'egyptian', 'sandstone', 'ancient', 'architecture'],
+				category: 'architecture',
+				place: { name: 'The Metropolitan Museum of Art', placeId: places.met._id, location: places.met.location },
+				ticketing: { required: true, price: { amount: 30, currency: 'USD' } },
+				visiting: { hours: '10:00 AM - 5:30 PM (Fri/Sat until 9 PM)', averageDuration: 30 },
+				averageRating: 4.7,
+				reviewCount: 55,
+				viewCount: 1500,
+			},
+			{
+				title: 'Washington Crossing the Delaware',
+				description: 'An 1851 oil-on-canvas painting by German-American artist Emanuel Leutze. It commemorates General George Washington\'s crossing of the Delaware River on the night of December 25-26, 1776.',
+				originCountry: 'Germany/United States',
+				era: 'Romanticism',
+				yearCreated: '1851',
+				artist: 'Emanuel Leutze',
+				medium: 'Oil on canvas',
+				dimensions: { height: 378.5, width: 647.7, unit: 'cm' },
+				imageUrl: 'https://upload.wikimedia.org/wikipedia/commons/thumb/9/95/Washington_Crossing_the_Delaware_by_Emanuel_Leutze%2C_MMA-NYC%2C_1851.jpg/600px-Washington_Crossing_the_Delaware.jpg',
+				tags: ['painting', 'american', 'revolution', 'romanticism', 'history'],
+				category: 'painting',
+				place: { name: 'The Metropolitan Museum of Art', placeId: places.met._id, location: places.met.location },
+				ticketing: { required: true, price: { amount: 30, currency: 'USD' } },
+				visiting: { hours: '10:00 AM - 5:30 PM', averageDuration: 15 },
+				averageRating: 4.6,
+				reviewCount: 42,
+				viewCount: 1100,
+			},
+
+			// Taj Mahal
+			{
+				title: 'Taj Mahal Main Mausoleum',
+				description: 'The Taj Mahal is an ivory-white marble mausoleum commissioned in 1631 by Mughal emperor Shah Jahan to house the tomb of his favourite wife, Mumtaz Mahal. A UNESCO World Heritage Site and one of the New Seven Wonders of the World.',
+				originCountry: 'India',
+				era: 'Mughal Empire',
+				yearCreated: '1632-1653',
+				medium: 'White marble, precious stones',
+				imageUrl: 'https://images.unsplash.com/photo-1564507592333-c60657eea523?w=600&q=75',
+				tags: ['architecture', 'marble', 'mughal', 'mausoleum', 'india', 'wonder'],
+				category: 'architecture',
+				place: { name: 'Taj Mahal', placeId: places.tajMahal._id, location: places.tajMahal.location },
+				ticketing: { required: true, price: { amount: 1100, currency: 'INR' } },
+				visiting: { hours: '6:00 AM - 6:30 PM (Closed Fridays)', bestTimeToVisit: 'Sunrise or sunset', averageDuration: 120 },
+				averageRating: 4.9,
+				reviewCount: 200,
+				viewCount: 8000,
+			},
+
+			// Kyoto
+			{
+				title: 'Kinkaku-ji Golden Pavilion',
+				description: 'A three-story building on the grounds of the Rokuon-ji temple complex, the top two stories of which are covered with pure gold leaf. Originally built in 1397, it was burned down by a monk in 1950 and rebuilt in 1955.',
+				originCountry: 'Japan',
+				era: 'Muromachi Period',
+				yearCreated: '1397 (rebuilt 1955)',
+				medium: 'Wood, gold leaf',
+				imageUrl: 'https://images.unsplash.com/photo-1493976040374-85c8e12f0c0e?w=600&q=75',
+				tags: ['temple', 'gold', 'japanese', 'zen', 'buddhist', 'pavilion'],
+				category: 'architecture',
+				place: { name: 'Kinkaku-ji (Golden Pavilion)', placeId: places.kyotoTemple._id, location: places.kyotoTemple.location },
+				ticketing: { required: true, price: { amount: 400, currency: 'JPY' } },
+				visiting: { hours: '9:00 AM - 5:00 PM', bestTimeToVisit: 'Morning for reflections', averageDuration: 60 },
+				averageRating: 4.8,
+				reviewCount: 110,
+				viewCount: 3500,
+			},
+
+			// Acropolis
+			{
+				title: 'Caryatids of the Erechtheion',
+				description: 'Six female figures serving as architectural support, taking the place of columns in the porch of the Erechtheion on the Acropolis of Athens. Created around 421-406 BC, they are masterpieces of Classical Greek art.',
+				originCountry: 'Greece',
+				era: 'Classical Greece',
+				yearCreated: '421-406 BC',
+				medium: 'Pentelic marble',
+				imageUrl: 'https://upload.wikimedia.org/wikipedia/commons/thumb/7/7c/Athena_Erechtheion_Caryatid.jpg/400px-Athena_Erechtheion_Caryatid.jpg',
+				tags: ['sculpture', 'marble', 'greek', 'classical', 'caryatid', 'architecture'],
+				category: 'sculpture',
+				place: { name: 'Acropolis Museum', placeId: places.acropolis._id, location: places.acropolis.location },
+				ticketing: { required: true, price: { amount: 10, currency: 'EUR' } },
+				visiting: { hours: '8:00 AM - 8:00 PM', averageDuration: 20 },
+				averageRating: 4.7,
+				reviewCount: 60,
+				viewCount: 1800,
+			},
+		];
+
+		// Add common fields
+		const artifacts = await Artifact.create(
+			artifactData.map((a) => ({
+				...a,
+				status: 'published',
+				createdBy: admin._id,
+				approvedBy: admin._id,
+				approvedAt: new Date(),
+			}))
+		);
+
+		// Link artifacts to places
+		for (const [key, place] of Object.entries(places)) {
+			const placeArtifacts = artifacts.filter((a) => String(a.place?.placeId) === String(place._id));
+			if (placeArtifacts.length > 0) {
+				place.artifacts = placeArtifacts.map((a) => a._id);
+				await place.save();
+			}
+		}
+
+		// ── Reviews ────────────────────────────────────────
+		console.log('⭐ Creating sample reviews...');
+		const sampleReviews = [
+			{ artifact: artifacts[0]._id, user: demoUser._id, targetType: 'artifact', rating: 5, content: 'Absolutely fascinating piece of history. The detail on the inscriptions is incredible.' },
+			{ artifact: artifacts[3]._id, user: demoUser._id, targetType: 'artifact', rating: 5, content: 'Seeing the Mona Lisa in person was a dream come true. Much smaller than expected but mesmerizing.' },
+			{ artifact: artifacts[6]._id, user: demoUser._id, targetType: 'artifact', rating: 5, content: 'Botticelli\'s masterpiece is even more beautiful in person. The colors are so vivid after centuries.' },
+			{ artifact: artifacts[12]._id, user: demoUser._id, targetType: 'artifact', rating: 5, content: 'The Taj Mahal at sunrise is an experience that will stay with me forever.' },
+		];
+
+		await Review.create(
+			sampleReviews.map((r) => ({ ...r, status: 'approved' }))
+		);
+
+		console.log('✅ Seed data created successfully!');
+		console.log('\n📊 Summary:');
+		console.log(`   Users: ${await User.countDocuments()}`);
+		console.log(`   Places: ${await Place.countDocuments()}`);
+		console.log(`   Artifacts: ${await Artifact.countDocuments()}`);
+		console.log(`   Reviews: ${await Review.countDocuments()}`);
+		console.log('\n🔐 Login credentials:');
+		console.log('   Admin: admin@tripee.com / admin123');
+		console.log('   Demo:  demo@tripee.com / demo123');
+
+		process.exit(0);
+	} catch (error) {
+		console.error('❌ Seed error:', error);
+		process.exit(1);
+	}
+};
+
+seedData();

@@ -1,0 +1,22 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+  <head>
+    <meta charset="UTF-8" />
+    <link rel="icon" type="image/svg+xml" href="/vite.svg" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Tripee — Explore Culture & Heritage</title>
+    <!-- Blocking script: apply saved theme BEFORE first paint to prevent flash -->
+    <script>
+      try {
+        var t = localStorage.getItem('tripee-theme');
+        if (t && ['dark','light','beach','mountain'].includes(t)) {
+          document.documentElement.setAttribute('data-theme', t);
+        }
+      } catch(e) {}
+    </script>
+  </head>
+  <body>
+    <div id="root"></div>
+    <script type="module" src="/src/main.jsx"></script>
+  </body>
+</html>
