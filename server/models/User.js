@@ -23,10 +23,14 @@ const userSchema = new mongoose.Schema(
 		},
 		provider: {
 			type: String,
-			enum: ['email', 'google'],
+			enum: ['email', 'google', 'github'],
 			default: 'email',
 		},
 		googleId: {
+			type: String,
+			sparse: true,
+		},
+		githubId: {
 			type: String,
 			sparse: true,
 		},

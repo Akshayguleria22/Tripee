@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { motion } from 'framer-motion';
-import { Mail, ArrowLeft, Mountain } from 'lucide-react';
+import { Mail, ArrowLeft, Compass } from 'lucide-react';
 import { fadeUp, scaleIn } from '../utils/motion';
 import { authAPI } from '../services/api';
 import { handleApiResponse, extractErrorMessage } from '../utils/apiHelpers';
@@ -55,7 +55,7 @@ const ForgotPassword = () => {
               {...scaleIn}
               className="w-16 h-16 mx-auto mb-4 rounded-2xl bg-gradient-to-br from-[var(--primary)] to-[var(--accent)] flex items-center justify-center text-white"
             >
-              <Mountain size={32} />
+              <Compass size={32} />
             </motion.div>
             <h1 className="text-2xl font-bold bg-gradient-to-r from-[var(--primary)] to-[var(--accent)] bg-clip-text text-transparent">
               Forgot Password

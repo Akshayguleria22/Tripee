@@ -1,16 +1,23 @@
 import { useState, useEffect, useRef, useCallback } from 'react';
-import { useSearchParams } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import { motion, AnimatePresence } from 'framer-motion';
+import { Plus, Sparkles, MapPin } from 'lucide-react';
 import {
-  MapPin, Search, Star, Loader, SearchX, Plus, Sparkles,
-  Globe, Clock, Ticket, Wifi, Car, Coffee,
-} from 'lucide-react';
-import { placeAPI, aiAPI } from '../services/api';
+  Input, Select, Tag, Card, Empty, Spin, Typography, Tooltip, Rate, Switch,
+} from 'antd';
+import {
+  EnvironmentOutlined, StarFilled, GlobalOutlined, DollarOutlined, FireOutlined, CompassOutlined,
+} from '@ant-design/icons';
+import { placeAPI, aiAPI, tripAPI, externalAPI } from '../services/api';
 import { handleApiResponse, toastError } from '../utils/apiHelpers';
 import { useDebounce } from '../hooks/useDebounce';
+import { useAuth } from '../context/AuthContext';
+import { useTripContext } from '../context/TripContext';
 import PageTransition from '../components/layout/PageTransition';
-import { GlassCard, LoadingSkeleton, CulturalContextModal } from '../components/ui';
+import { CulturalContextModal } from '../components/ui';
 import AddToTripModal from '../components/trip/AddToTripModal';
+
+const { Text } = Typography;
 
 /* ── place type chips (must match Place.schema.type enum) ── */
 const PLACE_TYPES = [
@@ -24,10 +31,35 @@ const PLACE_TYPES = [
   { value: 'other',           label: 'Other' },
 ];
 
-const AMENITY_ICONS = { wifi: Wifi, parking: Car, cafe: Coffee };
-const PAGE_SIZE = 18;
+const PAGE_SIZE = 24;
+
+const getPlaceImage = (place) =>
+  place?.imageUrl
+  || (typeof place?.images?.[0] === 'string' ? place.images[0] : (place?.images?.[0]?.url || place?.images?.[0]?.thumbnailUrl))
+  || null;
+
+const onImageError = (event) => {
+  event.currentTarget.onerror = null;
+  event.currentTarget.style.display = 'none';
+  const placeholder = event.currentTarget.parentElement?.querySelector('.img-placeholder');
+  if (placeholder) placeholder.style.display = 'flex';
+};
+
+/** Gradient placeholder for places with no image */
+const PlacePlaceholder = ({ name, className = 'h-44' }) => (
+  <div className={`${className} bg-gradient-to-br from-[var(--primary)]/20 via-[var(--surface)] to-[var(--accent)]/20 flex items-center justify-center`}>
+    <div className="text-center px-4">
+      <div className="w-12 h-12 mx-auto mb-2 rounded-full bg-[var(--primary)]/10 flex items-center justify-center">
+        <MapPin size={20} className="text-[var(--primary)]" />
+      </div>
+      <span className="text-xs text-[var(--text-muted)] line-clamp-2">{name}</span>
+    </div>
+  </div>
+);
 
 const Places = () => {
+  const { isAuthenticated } = useAuth();
+  const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
 
   /* ---------- filter state ---------- */
@@ -42,6 +74,8 @@ const Places = () => {
   const [page, setPage]               = useState(1);
   const [hasMore, setHasMore]         = useState(false);
   const [total, setTotal]             = useState(0);
+  const [nearbyServices, setNearbyServices] = useState({ hotels: [], restaurants: [] });
+  const [servicesLoading, setServicesLoading] = useState(false);
 
   const debouncedSearch = useDebounce(searchInput, 400);
   const observerRef = useRef(null);
@@ -61,7 +95,7 @@ const Places = () => {
       if (pageNum === 1) { setLoading(true); setError(null); }
       else setLoadingMore(true);
 
-      const params = { page: pageNum, limit: PAGE_SIZE };
+      const params = { page: pageNum, limit: PAGE_SIZE, useHybrid: true };
       if (debouncedSearch)     params.search = debouncedSearch;
       if (placeType !== 'all') params.type   = placeType;
 
@@ -84,6 +118,26 @@ const Places = () => {
   }, [debouncedSearch, placeType]);
 
   useEffect(() => { fetchPlaces(1, false); }, [fetchPlaces]);
+
+  // Search-driven food/hotel results (Google-like nearby services for a city/query)
+  useEffect(() => {
+    if (!debouncedSearch || debouncedSearch.trim().length < 3) {
+      setNearbyServices({ hotels: [], restaurants: [] });
+      return;
+    }
+
+    setServicesLoading(true);
+    externalAPI.getNearbyServices({ destination: debouncedSearch.trim(), radius: 7000, allowAiFallback: true })
+      .then((r) => {
+        const data = r.data?.data || r.data;
+        setNearbyServices({
+          hotels: data?.hotels || [],
+          restaurants: data?.restaurants || [],
+        });
+      })
+      .catch(() => setNearbyServices({ hotels: [], restaurants: [] }))
+      .finally(() => setServicesLoading(false));
+  }, [debouncedSearch]);
 
   /* ---------- "Add to Trip" modal state ---------- */
   const [tripModalOpen, setTripModalOpen] = useState(false);
@@ -145,16 +199,78 @@ const Places = () => {
     return () => observerRef.current?.disconnect();
   }, [hasMore, loading, loadingMore, page, fetchPlaces]);
 
+  /* ---------- trip-contextual sections (TripContext-powered) ---------- */
+  const { activeTrip, tripMode, setTripMode } = useTripContext();
+  const [nearbyPlaces, setNearbyPlaces] = useState([]);
+  const [trendingPlaces, setTrendingPlaces] = useState([]);
+  const [nearbyLoading, setNearbyLoading] = useState(false);
+  const [trendingLoading, setTrendingLoading] = useState(false);
+
+  // Fetch nearby places for the active trip destination
+  useEffect(() => {
+    if (!tripMode || !activeTrip?.destination) { setNearbyPlaces([]); return; }
+    // Use country-level search as a fallback if no lat/lng is available
+    const country = activeTrip.destination.country;
+    const city = activeTrip.destination.city;
+    if (!country && !city) return;
+
+    setNearbyLoading(true);
+    placeAPI.getAll({ search: city || country, limit: 8, quality: 'premium' })
+      .then(r => {
+        const data = r.data?.data || r.data;
+        setNearbyPlaces(data?.places || []);
+      })
+      .catch(() => setNearbyPlaces([]))
+      .finally(() => setNearbyLoading(false));
+  }, [tripMode, activeTrip]);
+
+  // Fetch trending places
+  useEffect(() => {
+    if (!tripMode) { setTrendingPlaces([]); return; }
+    setTrendingLoading(true);
+    placeAPI.getTrending({ limit: 8, quality: 'premium' })
+      .then(r => {
+        const data = r.data?.data || r.data;
+        setTrendingPlaces(data?.places || []);
+      })
+      .catch(() => setTrendingPlaces([]))
+      .finally(() => setTrendingLoading(false));
+  }, [tripMode]);
+
+  // Keep the old manual trip filter for backward compat
+  const [tripFilter, setTripFilter]     = useState('all');
+  const [userTrips, setUserTrips]       = useState([]);
+  const [tripDestinations, setTripDest] = useState([]);
+
+  useEffect(() => {
+    if (!isAuthenticated) return;
+    tripAPI.getAll({ limit: 50 })
+      .then(r => setUserTrips((r.data?.data || r.data)?.trips || []))
+      .catch(() => {});
+  }, [isAuthenticated]);
+
+  useEffect(() => {
+    if (tripFilter === 'all') { setTripDest([]); return; }
+    const trip = userTrips.find(t => t._id === tripFilter);
+    if (trip?.destination) {
+      const dests = [trip.destination.city, trip.destination.country].filter(Boolean).map(d => d.toLowerCase());
+      setTripDest(dests);
+    }
+  }, [tripFilter, userTrips]);
+
+  const displayedPlaces = tripDestinations.length > 0
+    ? places.filter(p => {
+        const loc = `${p.city || ''} ${p.country || ''} ${p.name || ''}`.toLowerCase();
+        return tripDestinations.some(d => loc.includes(d));
+      })
+    : places;
+
   /* ---------- render ---------- */
   return (
     <PageTransition>
       {/* Hero */}
       <section className="relative -mt-20 h-72 flex items-end overflow-hidden">
-        <img
-          src="https://images.unsplash.com/photo-1564399579883-451a5d44ec08?q=80&w=2000&auto=format&fit=crop"
-          alt=""
-          className="absolute inset-0 w-full h-full object-cover"
-        />
+        <div className="absolute inset-0 bg-gradient-to-br from-[var(--primary)]/30 via-[var(--surface)] to-[var(--accent)]/20" />
         <div className="absolute inset-0 bg-gradient-to-t from-[var(--background)] via-[var(--background)]/60 to-transparent" />
         <div className="relative z-10 max-w-7xl mx-auto px-6 pb-8 w-full">
           <h1 className="text-3xl sm:text-4xl font-bold text-[var(--text)]">
@@ -167,176 +283,361 @@ const Places = () => {
         </div>
       </section>
 
-      <div className="max-w-7xl mx-auto px-6 mt-8 space-y-6">
-        {/* Search bar */}
-        <div className="relative max-w-lg">
-          <Search size={18} className="absolute left-4 top-1/2 -translate-y-1/2 text-[var(--text-muted)]" />
-          <input
-            type="text"
+      <div className="max-w-7xl mx-auto px-4 sm:px-6 mt-8 space-y-6">
+        {/* Search + Trip filter */}
+        <div className="flex flex-col gap-3 sm:flex-row sm:gap-4 sm:items-center sm:flex-wrap">
+          <Input.Search
             placeholder="Search places..."
+            allowClear
             value={searchInput}
             onChange={e => setSearchInput(e.target.value)}
-            className="w-full pl-11 pr-4 py-3 text-sm bg-[var(--glass-bg)] backdrop-blur-sm border border-[var(--glass-border)] rounded-xl text-[var(--text)] placeholder:text-[var(--text-muted)] focus:outline-none focus:ring-2 focus:ring-[var(--primary)]/50 transition-all"
+            onSearch={val => setSearchInput(val)}
+            className="w-full sm:max-w-[360px]"
+            size="large"
           />
-          {searchInput && (
-            <button
-              onClick={() => setSearchInput('')}
-              className="absolute right-3 top-1/2 -translate-y-1/2 text-[var(--text-muted)] hover:text-[var(--text)] transition-colors text-xs"
-            >
-              ✕
-            </button>
+          {isAuthenticated && userTrips.length > 0 && (
+            <Select
+              value={tripFilter}
+              onChange={setTripFilter}
+              style={{ minWidth: 180 }}
+              size="large"
+              placeholder="Filter by trip"
+              options={[
+                { value: 'all', label: '🌍 All Places' },
+                ...userTrips.map(t => ({
+                  value: t._id,
+                  label: `✈ ${t.title || t.destination?.city || 'Trip'}`,
+                })),
+              ]}
+            />
+          )}
+          {isAuthenticated && activeTrip && (
+            <div className="flex items-center gap-2">
+              <CompassOutlined style={{ color: 'var(--primary)' }} />
+              <span className="text-sm text-[var(--text-secondary)]">Trip Mode</span>
+              <Switch
+                checked={tripMode}
+                onChange={setTripMode}
+                size="small"
+              />
+            </div>
           )}
         </div>
 
         {/* Type chips */}
         <div className="flex gap-2 overflow-x-auto pb-2 scrollbar-none">
           {PLACE_TYPES.map(t => (
-            <motion.button key={t.value} whileHover={{ scale: 1.05 }} whileTap={{ scale: 0.95 }}
+            <Tag
+              key={t.value}
+              className="cursor-pointer text-sm px-3 py-1 select-none"
+              color={placeType === t.value ? 'blue' : undefined}
               onClick={() => setPlaceType(t.value)}
-              className={`shrink-0 px-4 py-2 text-sm font-medium rounded-full border transition-all
-                ${placeType === t.value
-                  ? 'bg-[var(--primary)] text-white border-[var(--primary)] shadow-[var(--shadow-glow)]'
-                  : 'bg-[var(--glass-bg)] text-[var(--text-secondary)] border-[var(--glass-border)] hover:border-[var(--primary)]/40'}
-              `}
+              style={{ borderRadius: 20, fontSize: 13, lineHeight: '24px' }}
             >
               {t.label}
-            </motion.button>
+            </Tag>
           ))}
         </div>
 
         {/* Count */}
         {!loading && !error && (
-          <p className="text-sm text-[var(--text-muted)]">
-            {total} place{total !== 1 ? 's' : ''} found
-          </p>
+          <Text type="secondary" style={{ fontSize: 13 }}>
+            {displayedPlaces.length}{tripDestinations.length > 0 ? ` of ${total}` : ''} place{displayedPlaces.length !== 1 ? 's' : ''} found
+            {tripDestinations.length > 0 && <Tag color="purple" style={{ marginLeft: 8 }}>Trip filtered</Tag>}
+          </Text>
         )}
 
         {/* Error */}
         {error && !loading && (
-          <GlassCard className="text-center py-12" hover={false}>
-            <SearchX size={40} className="mx-auto text-red-400 mb-3" />
-            <p className="text-lg font-medium text-[var(--text)] mb-2">{error}</p>
+          <Card style={{ background: 'var(--card)', borderColor: 'var(--glass-border)', textAlign: 'center', padding: '40px 0' }}>
+            <Empty description={<Text style={{ color: 'var(--text)' }}>{error}</Text>} />
             <button
               onClick={() => fetchPlaces(1, false)}
-              className="mt-2 px-5 py-2 text-sm font-medium bg-[var(--primary)] text-white rounded-xl hover:opacity-90 transition-opacity"
+              className="mt-4 px-5 py-2 text-sm font-medium bg-[var(--primary)] text-white rounded-xl hover:opacity-90 transition-opacity"
             >
               Try Again
             </button>
-          </GlassCard>
+          </Card>
+        )}
+
+        {/* ──── Trip-Aware Sections (when trip mode is ON) ──── */}
+        {tripMode && activeTrip && (
+          <div className="space-y-8">
+            {/* Nearby / Destination places */}
+            <div>
+              <div className="flex items-center gap-2 mb-4">
+                <CompassOutlined style={{ fontSize: 18, color: 'var(--primary)' }} />
+                <h2 className="text-lg font-semibold text-[var(--text)]">
+                  Places in {activeTrip.destination?.city || activeTrip.destination?.country || 'Your Destination'}
+                </h2>
+              </div>
+              {nearbyLoading ? (
+                <div className="flex justify-center py-6"><Spin /></div>
+              ) : nearbyPlaces.length > 0 ? (
+                <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-4">
+                  {nearbyPlaces.map(p => (
+                    <Card
+                      key={p._id}
+                      hoverable
+                      size="small"
+                      onClick={() => navigate(`/places/${p._id}`)}
+                      cover={
+                        <div className="h-32 overflow-hidden relative">
+                          {getPlaceImage(p) ? (
+                            <img src={getPlaceImage(p)} onError={onImageError} alt={p.name} className="w-full h-full object-cover" />
+                          ) : (
+                            <PlacePlaceholder name={p.name} className="w-full h-full" />
+                          )}
+                          <div className={`img-placeholder absolute inset-0 ${getPlaceImage(p) ? 'hidden' : ''}`} />
+                        </div>
+                      }
+                      style={{ background: 'var(--card)', borderColor: 'var(--primary)', borderRadius: 12, overflow: 'hidden' }}
+                      styles={{ body: { padding: '8px 12px' } }}
+                    >
+                      <span className="text-sm font-medium text-[var(--text)] line-clamp-1">{p.name}</span>
+                      <span className="text-xs text-[var(--text-secondary)] block">{p.city}{p.country ? `, ${p.country}` : ''}</span>
+                    </Card>
+                  ))}
+                </div>
+              ) : (
+                <Text type="secondary" className="text-sm">No places found for this destination yet.</Text>
+              )}
+            </div>
+
+            {/* Trending worldwide */}
+            <div>
+              <div className="flex items-center gap-2 mb-4">
+                <FireOutlined style={{ fontSize: 18, color: '#f59e0b' }} />
+                <h2 className="text-lg font-semibold text-[var(--text)]">Trending Places</h2>
+              </div>
+              {trendingLoading ? (
+                <div className="flex justify-center py-6"><Spin /></div>
+              ) : trendingPlaces.length > 0 ? (
+                <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-4">
+                  {trendingPlaces.map(p => (
+                    <Card
+                      key={p._id}
+                      hoverable
+                      size="small"
+                      onClick={() => navigate(`/places/${p._id}`)}
+                      cover={
+                        <div className="h-32 overflow-hidden relative">
+                          {getPlaceImage(p) ? (
+                            <img src={getPlaceImage(p)} onError={onImageError} alt={p.name} className="w-full h-full object-cover" />
+                          ) : (
+                            <PlacePlaceholder name={p.name} className="w-full h-full" />
+                          )}
+                          <div className={`img-placeholder absolute inset-0 ${getPlaceImage(p) ? 'hidden' : ''}`} />
+                        </div>
+                      }
+                      style={{ background: 'var(--card)', borderColor: 'var(--glass-border)', borderRadius: 12, overflow: 'hidden' }}
+                      styles={{ body: { padding: '8px 12px' } }}
+                    >
+                      <span className="text-sm font-medium text-[var(--text)] line-clamp-1">{p.name}</span>
+                      {p.rating?.average > 0 && (
+                        <span className="flex items-center gap-1 text-amber-400 text-xs">
+                          <StarFilled style={{ fontSize: 11 }} />
+                          {Number(p.rating.average).toFixed(1)}
+                        </span>
+                      )}
+                    </Card>
+                  ))}
+                </div>
+              ) : null}
+            </div>
+
+            {/* Divider */}
+            <div className="border-t border-[var(--glass-border)]" />
+          </div>
+        )}
+
+        {/* Search-based food & stay results */}
+        {!tripMode && debouncedSearch && (
+          <div className="space-y-3">
+            <div className="flex items-center gap-2">
+              <FireOutlined style={{ fontSize: 16, color: '#f59e0b' }} />
+              <h3 className="text-base font-semibold text-[var(--text)]">
+                Food & Stays near "{debouncedSearch}"
+              </h3>
+            </div>
+            {servicesLoading ? (
+              <div className="flex justify-center py-3"><Spin /></div>
+            ) : (
+              <div className="grid sm:grid-cols-2 gap-4">
+                <Card size="small" style={{ background: 'var(--card)', borderColor: 'var(--glass-border)' }}>
+                  <div className="text-sm font-medium text-[var(--text)] mb-2">Hotels</div>
+                  {nearbyServices.hotels.length > 0 ? (
+                    <div className="space-y-2">
+                      {nearbyServices.hotels.slice(0, 4).map((h, idx) => (
+                        <div key={`hotel-${idx}`} className="text-xs text-[var(--text-secondary)] truncate">
+                          • {h.name || 'Hotel'}
+                        </div>
+                      ))}
+                    </div>
+                  ) : <Text type="secondary">No hotel results yet</Text>}
+                </Card>
+                <Card size="small" style={{ background: 'var(--card)', borderColor: 'var(--glass-border)' }}>
+                  <div className="text-sm font-medium text-[var(--text)] mb-2">Restaurants</div>
+                  {nearbyServices.restaurants.length > 0 ? (
+                    <div className="space-y-2">
+                      {nearbyServices.restaurants.slice(0, 4).map((r, idx) => (
+                        <div key={`restaurant-${idx}`} className="text-xs text-[var(--text-secondary)] truncate">
+                          • {r.name || 'Restaurant'}
+                        </div>
+                      ))}
+                    </div>
+                  ) : <Text type="secondary">No restaurant results yet</Text>}
+                </Card>
+              </div>
+            )}
+          </div>
         )}
 
         {/* Grid */}
         {loading ? (
           <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-6">
-            <LoadingSkeleton type="card" count={6} />
+            {[...Array(6)].map((_, i) => (
+              <Card key={i} loading style={{ background: 'var(--card)', borderColor: 'var(--glass-border)', borderRadius: 16 }}>
+                <Card.Meta title="Loading..." description="..." />
+              </Card>
+            ))}
           </div>
-        ) : !error && places.length === 0 ? (
-          <GlassCard className="text-center py-16" hover={false}>
-            <MapPin size={48} className="mx-auto text-[var(--text-muted)] mb-4" />
-            <p className="text-lg font-medium text-[var(--text)]">No places found</p>
-            <p className="text-sm text-[var(--text-muted)] mt-1">Try adjusting your search or filters</p>
-            {(debouncedSearch || placeType !== 'all') && (
+        ) : !error && displayedPlaces.length === 0 ? (
+          <Card style={{ background: 'var(--card)', borderColor: 'var(--glass-border)', textAlign: 'center', padding: '40px 0' }}>
+            <Empty description={<Text style={{ color: 'var(--text)' }}>No places found</Text>} />
+            {(debouncedSearch || placeType !== 'all' || tripDestinations.length > 0) && (
               <button
-                onClick={() => { setSearchInput(''); setPlaceType('all'); }}
+                onClick={() => { setSearchInput(''); setPlaceType('all'); setTripFilter('all'); }}
                 className="mt-4 px-5 py-2 text-sm font-medium bg-[var(--glass-bg)] border border-[var(--glass-border)] rounded-xl text-[var(--text-secondary)] hover:border-[var(--primary)]/40 transition-all"
               >
                 Clear Filters
               </button>
             )}
-          </GlassCard>
+          </Card>
         ) : !error && (
           <>
             <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-6">
               <AnimatePresence>
-                {places.map((p, i) => (
+                {displayedPlaces.map((p, i) => (
                   <motion.div
                     key={p._id}
                     initial={{ opacity: 0, y: 20 }}
                     animate={{ opacity: 1, y: 0 }}
                     exit={{ opacity: 0, y: -10 }}
-                    transition={{ delay: i % PAGE_SIZE * 0.04 }}
+                    transition={{ delay: (i % PAGE_SIZE) * 0.04 }}
                     className="relative group/card"
                   >
-                    <GlassCard className="h-full flex flex-col">
-                      {/* Image (if available) */}
-                      {p.images?.[0] && (
-                        <div className="relative -mx-5 -mt-5 mb-4 h-40 overflow-hidden rounded-t-xl">
-                          <img src={p.images[0]} alt={p.name} className="w-full h-full object-cover" />
+                    <Card
+                      hoverable
+                      onClick={() => navigate(`/places/${p._id}`)}
+                      cover={
+                        <div className="relative h-44 overflow-hidden">
+                          {getPlaceImage(p) ? (
+                            <img
+                              src={getPlaceImage(p)}
+                              onError={onImageError}
+                              alt={p.name}
+                              className="w-full h-full object-cover transition-transform duration-500 group-hover/card:scale-110"
+                            />
+                          ) : null}
+                          <div className={`img-placeholder absolute inset-0 ${getPlaceImage(p) ? 'hidden' : 'flex'}`}>
+                            <PlacePlaceholder name={p.name} className="w-full h-full" />
+                          </div>
+                          <div className="absolute inset-0 bg-gradient-to-t from-black/40 via-transparent to-transparent" />
                         </div>
-                      )}
-
+                      }
+                      style={{
+                        background: 'var(--card)',
+                        borderColor: 'var(--glass-border)',
+                        borderRadius: 16,
+                        overflow: 'hidden',
+                      }}
+                      styles={{ body: { padding: '12px 16px 16px' } }}
+                    >
                       {/* Type badge */}
-                      <span className="self-start px-2.5 py-0.5 text-xs font-medium rounded-full bg-[var(--primary)]/10 text-[var(--primary)] capitalize mb-2">
+                      <Tag color="blue" className="capitalize mb-2" style={{ borderRadius: 12 }}>
                         {p.type?.replaceAll('_', ' ') || 'Place'}
-                      </span>
+                      </Tag>
 
-                      <h3 className="text-lg font-semibold text-[var(--text)] mb-1 line-clamp-1">{p.name}</h3>
-
-                      {p.description && (
-                        <p className="text-sm text-[var(--text-muted)] mb-3 line-clamp-2">{p.description}</p>
-                      )}
-
-                      {/* Location + Rating */}
-                      <div className="mt-auto flex items-center gap-4 text-sm text-[var(--text-secondary)]">
-                        <span className="flex items-center gap-1 min-w-0">
-                          <MapPin size={14} className="shrink-0 text-[var(--primary)]" />
-                          <span className="truncate">{p.city || '—'}{p.country ? `, ${p.country}` : ''}</span>
-                        </span>
-                        {p.rating?.average > 0 && (
-                          <span className="flex items-center gap-1 shrink-0 text-amber-400">
-                            <Star size={14} className="fill-amber-400" />
-                            {Number(p.rating.average).toFixed(1)}
-                            {p.rating.count > 0 && (
-                              <span className="text-[var(--text-muted)]">({p.rating.count})</span>
+                      <Card.Meta
+                        title={
+                          <span style={{ color: 'var(--text)', fontSize: 16 }} className="line-clamp-1">
+                            {p.name}
+                          </span>
+                        }
+                        description={
+                          <div className="space-y-2">
+                            {(p.description || p.city || p.country) && (
+                              <Text style={{ color: 'var(--text-muted)', fontSize: 13 }} className="line-clamp-2 block">
+                                {p.description || `Cultural place in ${p.city || p.country || 'this destination'}.`}
+                              </Text>
                             )}
-                          </span>
-                        )}
-                      </div>
 
-                      {/* Extras row */}
-                      <div className="flex items-center gap-3 mt-3 flex-wrap">
-                        {p.admission?.isFree && (
-                          <span className="flex items-center gap-1 text-xs text-emerald-400">
-                            <Ticket size={12} /> Free
-                          </span>
-                        )}
-                        {p.contact?.website && (
-                          <a href={p.contact.website} target="_blank" rel="noreferrer"
-                            className="flex items-center gap-1 text-xs text-[var(--primary)] hover:underline">
-                            <Globe size={12} /> Website
-                          </a>
-                        )}
-                        {p.amenities?.slice(0, 3).map(a => {
-                          const Icon = AMENITY_ICONS[a];
-                          return Icon ? (
-                            <span key={a} className="text-[var(--text-muted)]" title={a.replaceAll('_', ' ')}>
-                              <Icon size={14} />
-                            </span>
-                          ) : null;
-                        })}
-                      </div>
-                    </GlassCard>
+                            {/* Location + Rating */}
+                            <div className="flex items-center justify-between">
+                              <span className="flex items-center gap-1 text-sm min-w-0" style={{ color: 'var(--text-secondary)' }}>
+                                <EnvironmentOutlined style={{ color: 'var(--primary)' }} />
+                                <span className="truncate">{p.city || p.country || 'Location available in details'}{p.country && p.city ? `, ${p.country}` : ''}</span>
+                              </span>
+                              {p.rating?.average > 0 && (
+                                <span className="flex items-center gap-1 text-amber-400 text-sm font-medium shrink-0">
+                                  <StarFilled style={{ fontSize: 13 }} />
+                                  {Number(p.rating.average).toFixed(1)}
+                                  {p.rating.count > 0 && (
+                                    <Text type="secondary" style={{ fontSize: 11 }}>({p.rating.count})</Text>
+                                  )}
+                                </span>
+                              )}
+                            </div>
 
-                    {/* Add to Trip button */}
-                    <motion.button
-                      whileHover={{ scale: 1.1 }}
-                      whileTap={{ scale: 0.9 }}
-                      onClick={() => openAddToTrip(p)}
-                      title="Add to trip"
-                      className="absolute bottom-3 right-3 z-10 p-2 rounded-full bg-[var(--primary)] text-white shadow-lg opacity-0 group-hover/card:opacity-100 transition-opacity duration-200"
-                    >
-                      <Plus size={16} />
-                    </motion.button>
-                    {/* AI Cultural Context button */}
-                    <motion.button
-                      whileHover={{ scale: 1.1 }}
-                      whileTap={{ scale: 0.9 }}
-                      onClick={() => openAiContext(p)}
-                      title="AI Cultural Context"
-                      className="absolute bottom-3 left-3 z-10 p-2 rounded-full bg-gradient-to-r from-purple-600 to-indigo-600 text-white shadow-lg opacity-0 group-hover/card:opacity-100 transition-opacity duration-200"
-                    >
-                      <Sparkles size={16} />
-                    </motion.button>
+                            {/* Extras */}
+                            <div className="flex items-center gap-2 flex-wrap">
+                              {p.admission?.isFree && (
+                                <Tag color="green" style={{ fontSize: 11, borderRadius: 8 }}>Free Entry</Tag>
+                              )}
+                              {p.contact?.website && (
+                                <a
+                                  href={p.contact.website}
+                                  target="_blank"
+                                  rel="noreferrer"
+                                  onClick={e => e.stopPropagation()}
+                                  className="text-[var(--primary)] text-xs hover:underline flex items-center gap-1"
+                                >
+                                  <GlobalOutlined style={{ fontSize: 11 }} /> Website
+                                </a>
+                              )}
+                              {p.amenities?.slice(0, 3).map(a => (
+                                <Tag key={a} className="capitalize" style={{ fontSize: 10, borderRadius: 6 }}>
+                                  {a.replaceAll('_', ' ')}
+                                </Tag>
+                              ))}
+                            </div>
+                          </div>
+                        }
+                      />
+                    </Card>
+
+                    {/* Floating action buttons */}
+                    <Tooltip title="Add to trip">
+                      <motion.button
+                        whileHover={{ scale: 1.1 }}
+                        whileTap={{ scale: 0.9 }}
+                        onClick={(e) => { e.stopPropagation(); openAddToTrip(p); }}
+                        className="absolute bottom-3 right-3 z-10 p-2 rounded-full bg-[var(--primary)] text-white shadow-lg opacity-0 group-hover/card:opacity-100 transition-opacity duration-200"
+                      >
+                        <Plus size={16} />
+                      </motion.button>
+                    </Tooltip>
+                    <Tooltip title="AI Cultural Context">
+                      <motion.button
+                        whileHover={{ scale: 1.1 }}
+                        whileTap={{ scale: 0.9 }}
+                        onClick={(e) => { e.stopPropagation(); openAiContext(p); }}
+                        className="absolute bottom-3 left-3 z-10 p-2 rounded-full bg-gradient-to-r from-purple-600 to-indigo-600 text-white shadow-lg opacity-0 group-hover/card:opacity-100 transition-opacity duration-200"
+                      >
+                        <Sparkles size={16} />
+                      </motion.button>
+                    </Tooltip>
                   </motion.div>
                 ))}
               </AnimatePresence>
@@ -347,9 +648,20 @@ const Places = () => {
 
             {loadingMore && (
               <div className="flex justify-center py-6">
-                <Loader size={24} className="animate-spin text-[var(--primary)]" />
+                <Spin size="large" />
               </div>
             )}
+
+                {hasMore && !loadingMore && (
+                  <div className="flex justify-center py-4">
+                    <button
+                      onClick={() => fetchPlaces(page + 1, true)}
+                      className="px-5 py-2 text-sm font-medium bg-[var(--glass-bg)] border border-[var(--glass-border)] rounded-xl text-[var(--text-secondary)] hover:border-[var(--primary)]/40 transition-all"
+                    >
+                      Load More Places
+                    </button>
+                  </div>
+                )}
 
             {!hasMore && places.length > 0 && (
               <p className="text-center text-sm text-[var(--text-muted)] py-4">You've reached the end</p>

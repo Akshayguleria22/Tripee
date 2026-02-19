@@ -1,5 +1,6 @@
 const express = require('express');
 const axios = require('axios');
+const FormData = require('form-data');
 const ArtifactImage = require('../models/ArtifactImage');
 const Artifact = require('../models/Artifact');
 const { asyncHandler, AppError } = require('../middleware/errorHandler');
@@ -9,7 +10,12 @@ const { uploadImage, deleteFromS3 } = require('../utils/s3');
 const { enqueueEmbeddingJob, searchSimilar } = require('../services/embeddingService');
 
 const router = express.Router();
-const ML_SERVICE_URL = process.env.ML_SERVICE_URL || 'http://localhost:8000';
+const normalizeMlServiceUrl = (url) => {
+	if (!url) return 'http://127.0.0.1:8000';
+	return url.replace('://localhost', '://127.0.0.1');
+};
+
+const ML_SERVICE_URL = normalizeMlServiceUrl(process.env.ML_SERVICE_URL || 'http://127.0.0.1:8000');
 
 /**
  * @route   POST /api/v1/images/upload
@@ -108,14 +114,18 @@ router.post('/search', uploadSingle, asyncHandler(async (req, res) => {
 	}
 
 	try {
+		const formData = new FormData();
+		formData.append('file', req.file.buffer, {
+			filename: req.file.originalname || 'query-image.jpg',
+			contentType: req.file.mimetype || 'image/jpeg',
+		});
+
 		// Send image to ML service for embedding
 		const mlResponse = await axios.post(
 			`${ML_SERVICE_URL}/embed`,
-			req.file.buffer,
+			formData,
 			{
-				headers: {
-					'Content-Type': req.file.mimetype,
-				},
+				headers: formData.getHeaders(),
 				maxBodyLength: Infinity,
 				timeout: 30000,
 			}
@@ -141,6 +151,29 @@ router.post('/search', uploadSingle, asyncHandler(async (req, res) => {
 			})
 		);
 
+		// If visual search returned nothing, fall back to metadata-based results
+		if (formattedResults.length === 0) {
+			const fallbackArtifacts = await Artifact.find({ status: 'published' })
+				.sort({ viewCount: -1, averageRating: -1 })
+				.limit(5)
+				.populate('images', 'url thumbnailUrl')
+				.lean();
+
+			return res.json({
+				success: true,
+				data: {
+					results: fallbackArtifacts.map(a => ({
+						artifact: a,
+						confidence: 0,
+						similarity: 0,
+						fallback: true,
+					})),
+					count: fallbackArtifacts.length,
+					note: 'No embedding matches found. Showing popular artifacts instead.',
+				},
+			});
+		}
+
 		res.json({
 			success: true,
 			data: {
@@ -151,8 +184,12 @@ router.post('/search', uploadSingle, asyncHandler(async (req, res) => {
 	} catch (error) {
 		console.error('Visual search error:', error);
 		
-		if (error.code === 'ECONNREFUSED') {
+		if (error.code === 'ECONNREFUSED' || error.code === 'ECONNABORTED') {
 			throw new AppError('ML service unavailable. Please try again later.', 503);
+		}
+
+		if (error.response?.status === 422) {
+			throw new AppError('ML service rejected the image payload. Please upload a valid image and try again.', 422);
 		}
 		
 		throw new AppError('Visual search failed', 500);

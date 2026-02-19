@@ -2,7 +2,7 @@ import { useState, useEffect, useRef } from 'react';
 import { Link, useNavigate, useLocation } from 'react-router-dom';
 import { motion, AnimatePresence } from 'framer-motion';
 import {
-  Menu, X, User, LogOut, Settings, Mountain,
+  Menu, X, User, LogOut, Settings,
   Compass, MapPin, Camera, Heart, Calendar,
   MoreHorizontal, Sparkles,
 } from 'lucide-react';
@@ -53,7 +53,7 @@ const Navbar = () => {
         { path: '/places',    icon: MapPin,   label: 'Places' },
       ]
     : [
-        { path: '/landing',   icon: Mountain, label: 'Landing' },
+        { path: '/landing',   icon: Compass, label: 'Landing' },
         { path: '/explore',   icon: Compass, label: 'Explore' },
       ];
 
@@ -78,7 +78,7 @@ const Navbar = () => {
         {/* Logo */}
         <Link to="/landing" className="flex items-center gap-2">
           <motion.div whileHover={{ scale: 1.05, rotate: 5 }} whileTap={{ scale: 0.95 }} className="flex items-center gap-2">
-            <Mountain size={28} className="text-[var(--primary)]" />
+            <Compass size={28} className="text-[var(--primary)]" />
             <span className="text-xl font-bold bg-gradient-to-r from-[var(--primary)] to-[var(--accent)] bg-clip-text text-transparent">
               Tripee
             </span>

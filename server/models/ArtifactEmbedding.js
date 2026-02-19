@@ -13,12 +13,10 @@ const artifactEmbeddingSchema = new mongoose.Schema(
 			type: mongoose.Schema.Types.ObjectId,
 			ref: 'Artifact',
 			required: true,
-			index: true,
 		},
 		// Store reference to vector DB
 		vectorDbId: {
 			type: String,
-			index: true,
 		},
 		// Optionally store embedding directly (for small-scale or pgvector)
 		vector: [Number],

@@ -10,7 +10,7 @@ const placeSchema = new mongoose.Schema(
 		},
 		type: {
 			type: String,
-			enum: ['museum', 'gallery', 'monument', 'historical_site', 'park', 'landmark', 'other'],
+			enum: ['museum', 'gallery', 'monument', 'historical_site', 'park', 'landmark', 'restaurant', 'other'],
 			default: 'other',
 		},
 		description: {
@@ -82,6 +82,26 @@ const placeSchema = new mongoose.Schema(
 			foursquareId: String,
 			wikidataId: String,
 		},
+		tags: [{
+			type: String,
+			trim: true,
+			lowercase: true,
+		}],
+		source: {
+			type: String,
+			enum: ['seed', 'osm', 'wikidata', 'admin', 'user'],
+			default: 'seed',
+		},
+		popularityScore: {
+			type: Number,
+			default: 0,
+		},
+		osmId: String,
+		wikidataId: String,
+		wikipediaUrl: String,
+		cachedAt: {
+			type: Date,
+		},
 		status: {
 			type: String,
 			enum: ['active', 'temporarily_closed', 'permanently_closed', 'draft'],
@@ -106,5 +126,9 @@ placeSchema.index({ type: 1 });
 placeSchema.index({ country: 1, city: 1 });
 placeSchema.index({ status: 1 });
 placeSchema.index({ 'rating.average': -1 });
+placeSchema.index({ source: 1 });
+placeSchema.index({ popularityScore: -1 });
+placeSchema.index({ tags: 1 });
+placeSchema.index({ cachedAt: 1 }, { expireAfterSeconds: 86400 }); // TTL 24h for OSM cached data
 
 module.exports = mongoose.model('Place', placeSchema);

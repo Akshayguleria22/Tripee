@@ -27,6 +27,8 @@ const externalRoutes = require('./routes/external');
 // Initialize express
 const app = express();
 const PORT = process.env.PORT || 4000;
+const HOST = '0.0.0.0';
+const MAX_PORT_RETRIES = 10;
 
 // Connect to databases
 connectDB();
@@ -110,22 +112,51 @@ app.use(notFound);
 // Error handler (must be last)
 app.use(errorHandler);
 
-// Start server
-const server = app.listen(PORT, '0.0.0.0', () => {
+// Start server with automatic port fallback (avoids EADDRINUSE crashes)
+let server;
+let activePort = Number(PORT);
+
+const printServerBanner = (port) => {
 	console.log(`
 ╔════════════════════════════════════════╗
 ║                                        ║
 ║   🚀 Tripee API Server Running         ║
 ║                                        ║
 ║   Environment: ${process.env.NODE_ENV || 'development'}                ║
-║   Port: ${PORT}                           ║
+║   Port: ${port}                           ║
 ║   API Version: ${API_VERSION}                      ║
 ║                                        ║
-║   📍 http://localhost:${PORT}              ║
+║   📍 http://localhost:${port}              ║
 ║                                        ║
 ╚════════════════════════════════════════╝
 	`);
-});
+};
+
+const startServer = (port, retry = 0) => {
+	activePort = Number(port);
+
+	server = app
+		.listen(activePort, HOST)
+		.once('listening', () => {
+			if (retry > 0) {
+				console.warn(`⚠️  Port ${PORT} was busy. Server started on ${activePort} instead.`);
+				console.warn(`ℹ️  If needed, set VITE_API_URL=http://127.0.0.1:${activePort}/api/${API_VERSION} in client env.`);
+			}
+			printServerBanner(activePort);
+		})
+		.once('error', (err) => {
+			if (err.code === 'EADDRINUSE' && retry < MAX_PORT_RETRIES) {
+				const nextPort = activePort + 1;
+				console.warn(`⚠️  Port ${activePort} in use. Retrying on ${nextPort}...`);
+				return startServer(nextPort, retry + 1);
+			}
+
+			console.error('❌ Failed to start server:', err.message);
+			process.exit(1);
+		});
+};
+
+startServer(PORT);
 
 // Graceful shutdown
 const gracefulShutdown = (signal) => {

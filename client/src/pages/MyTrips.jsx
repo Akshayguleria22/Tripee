@@ -1,10 +1,11 @@
-import { useEffect, useRef, useState, useCallback } from 'react';
+import { useEffect, useRef, useState, useCallback, useMemo } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import {
   Plus, CalendarDays, MapPin, IndianRupee, Trash2, Loader,
   ChevronRight, Sparkles, BrainCircuit, Receipt,
   Plane, Hotel, UtensilsCrossed, ShoppingBag, Landmark, MoreHorizontal,
   CheckCircle2, Clock, AlertCircle, XCircle, TrendingUp, X,
+  Globe, Compass, Map, Wallet, TrendingDown, ArrowUpRight,
 } from 'lucide-react';
 import { PieChart, Pie, Cell, Tooltip } from 'recharts';
 import toast from 'react-hot-toast';
@@ -12,6 +13,20 @@ import { tripAPI, aiAPI } from '../services/api';
 import { handleApiResponse, toastError } from '../utils/apiHelpers';
 import PageTransition from '../components/layout/PageTransition';
 import { GlassCard, Button, InputField, BudgetMeter, ChartCard, Modal, LoadingSkeleton } from '../components/ui';
+
+/* Unsplash destination image helper */
+const getDestinationImage = (city, country) => {
+  const query = city || country || 'travel landscape';
+  return `https://source.unsplash.com/800x400/?${encodeURIComponent(query + ' travel')}`;
+};
+
+const TRAVEL_QUOTES = [
+  { text: 'The world is a book and those who do not travel read only one page.', author: 'Saint Augustine' },
+  { text: 'Travel makes one modest. You see what a tiny place you occupy in the world.', author: 'Gustave Flaubert' },
+  { text: 'Not all those who wander are lost.', author: 'J.R.R. Tolkien' },
+  { text: 'Life is short and the world is wide.', author: 'Simon Raven' },
+  { text: 'Adventure is worthwhile in itself.', author: 'Amelia Earhart' },
+];
 
 const PIE_COLORS = ['#6366f1', '#ec4899', '#f59e0b', '#10b981', '#0ea5e9', '#d97706'];
 
@@ -246,175 +261,269 @@ const MyTrips = () => {
   const totalBudget = chartData.reduce((s, d) => s + d.value, 0);
   const totalSpent = trips.reduce((s, t) => s + getTripSpentAmount(t), 0);
 
+  /* Derived stats for sidebar */
+  const upcomingTrips = useMemo(() => trips.filter(t => t.status === 'upcoming'), [trips]);
+  const ongoingTrips = useMemo(() => trips.filter(t => t.status === 'ongoing'), [trips]);
+  const completedTrips = useMemo(() => trips.filter(t => t.status === 'completed'), [trips]);
+  const nextTrip = useMemo(() => {
+    const future = [...upcomingTrips].sort((a, b) => new Date(a.startDate) - new Date(b.startDate));
+    return future[0] || null;
+  }, [upcomingTrips]);
+  const destinations = useMemo(() => {
+    const set = new Set();
+    trips.forEach(t => { if (t.destination?.country) set.add(t.destination.country); });
+    return set.size;
+  }, [trips]);
+  const quote = useMemo(() => TRAVEL_QUOTES[Math.floor(Math.random() * TRAVEL_QUOTES.length)], []);
+
   return (
     <PageTransition>
-      <div className="max-w-7xl mx-auto px-6 space-y-8">
-        {/* Header */}
-        <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
-          <div>
-            <h1 className="text-3xl font-bold text-[var(--text)]">My Trips</h1>
-            <p className="text-[var(--text-secondary)] mt-1">Plan, track and manage your journeys</p>
-          </div>
-          <Button icon={Plus} onClick={() => setModal(true)}>New Trip</Button>
-        </div>
+      <div className="max-w-7xl mx-auto px-4 sm:px-6 space-y-8">
 
-        {/* Status filter tabs */}
+        {/* ===== Hero Banner ===== */}
+        <motion.div
+          initial={{ opacity: 0, y: -20 }}
+          animate={{ opacity: 1, y: 0 }}
+          className="relative overflow-hidden rounded-3xl"
+        >
+          <div className="absolute inset-0 bg-gradient-to-br from-[var(--primary)]/20 via-[var(--accent)]/10 to-[var(--primary)]/5" />
+          <div className="absolute inset-0 bg-[url('https://images.unsplash.com/photo-1488646953014-85cb44e25828?w=1400&q=60')] bg-cover bg-center opacity-[0.08]" />
+          <div className="relative px-6 py-8 sm:px-10 sm:py-10 flex flex-col sm:flex-row sm:items-center justify-between gap-6">
+            <div className="flex items-center gap-5">
+              <div className="shrink-0 w-16 h-16 rounded-2xl bg-gradient-to-br from-[var(--primary)] to-[var(--accent)] flex items-center justify-center shadow-lg shadow-[var(--primary)]/20">
+                <Compass size={32} className="text-white" />
+              </div>
+              <div>
+                <h1 className="text-3xl sm:text-4xl font-extrabold text-[var(--text)] tracking-tight">My Trips</h1>
+                <p className="text-[var(--text-secondary)] mt-1 text-sm sm:text-base">Plan, track and manage your journeys</p>
+              </div>
+            </div>
+
+            {/* Quick hero stats */}
+            <div className="flex items-center gap-4 sm:gap-6 flex-wrap">
+              <div className="text-center">
+                <p className="text-2xl font-bold text-[var(--primary)]">{trips.length}</p>
+                <p className="text-[10px] uppercase tracking-wider text-[var(--text-muted)] font-medium">Trips</p>
+              </div>
+              <div className="w-px h-8 bg-[var(--glass-border)]" />
+              <div className="text-center">
+                <p className="text-2xl font-bold text-amber-400">{destinations}</p>
+                <p className="text-[10px] uppercase tracking-wider text-[var(--text-muted)] font-medium">Countries</p>
+              </div>
+              <div className="w-px h-8 bg-[var(--glass-border)]" />
+              <div className="text-center">
+                <p className="text-2xl font-bold text-emerald-400">{completedTrips.length}</p>
+                <p className="text-[10px] uppercase tracking-wider text-[var(--text-muted)] font-medium">Completed</p>
+              </div>
+              <Button icon={Plus} onClick={() => setModal(true)} className="ml-2">New Trip</Button>
+            </div>
+          </div>
+        </motion.div>
+
+        {/* ===== Status filter tabs ===== */}
         <div className="flex gap-2 overflow-x-auto pb-1 scrollbar-none">
-          {STATUS_TABS.map(t => (
-            <motion.button key={t.value} whileHover={{ scale: 1.05 }} whileTap={{ scale: 0.95 }}
-              onClick={() => setStatusFilter(t.value)}
-              className={`shrink-0 px-4 py-2 text-sm font-medium rounded-full border transition-all
-                ${statusFilter === t.value
-                  ? 'bg-[var(--primary)] text-white border-[var(--primary)] shadow-[var(--shadow-glow)]'
-                  : 'bg-[var(--glass-bg)] text-[var(--text-secondary)] border-[var(--glass-border)] hover:border-[var(--primary)]/40'}
-              `}
-            >
-              {t.label}
-            </motion.button>
-          ))}
+          {STATUS_TABS.map(t => {
+            const count = t.value ? trips.filter(tr => tr.status === t.value).length : trips.length;
+            return (
+              <motion.button key={t.value} whileHover={{ scale: 1.05 }} whileTap={{ scale: 0.95 }}
+                onClick={() => setStatusFilter(t.value)}
+                className={`shrink-0 px-4 py-2 text-sm font-medium rounded-full border transition-all inline-flex items-center gap-2
+                  ${statusFilter === t.value
+                    ? 'bg-[var(--primary)] text-white border-[var(--primary)] shadow-[var(--shadow-glow)]'
+                    : 'bg-[var(--glass-bg)] text-[var(--text-secondary)] border-[var(--glass-border)] hover:border-[var(--primary)]/40'}
+                `}
+              >
+                {t.label}
+                <span className={`text-[10px] font-bold px-1.5 py-0.5 rounded-full ${statusFilter === t.value ? 'bg-white/20' : 'bg-[var(--glass-border)]'}`}>{count}</span>
+              </motion.button>
+            );
+          })}
         </div>
 
-        {/* Budget overview */}
-        {chartData.length > 0 && (
-          <div className="grid md:grid-cols-2 gap-6">
-            <ChartCard title="Budget Breakdown" subtitle={`${trips.length} trip${trips.length !== 1 ? 's' : ''} total`}>
-              <div className="w-full h-full flex items-center justify-center">
-                <PieChart width={320} height={240}>
-                  <Pie data={chartData} cx="50%" cy="50%" innerRadius={55} outerRadius={90} paddingAngle={4} dataKey="value" stroke="none">
-                    {chartData.map((_, i) => <Cell key={i} fill={PIE_COLORS[i % PIE_COLORS.length]} />)}
-                  </Pie>
-                  <Tooltip
-                    contentStyle={{ background: 'var(--surface)', border: '1px solid var(--glass-border)', borderRadius: '0.75rem', color: 'var(--text)' }}
-                    formatter={(v) => [`₹${v.toLocaleString('en-IN')}`, 'Budget']}
-                  />
-                </PieChart>
+        {/* ===== Main Grid: Content + Sidebar ===== */}
+        <div className="grid lg:grid-cols-[1fr_320px] gap-8">
+
+          {/* LEFT COLUMN — Trips */}
+          <div className="space-y-6 min-w-0">
+
+            {/* Budget overview */}
+            {chartData.length > 0 && (
+              <div className="grid md:grid-cols-2 gap-6">
+                <ChartCard title="Budget Breakdown" subtitle={`${trips.length} trip${trips.length !== 1 ? 's' : ''} total`}>
+                  <div className="w-full h-full flex items-center justify-center">
+                    <PieChart width={320} height={240}>
+                      <Pie data={chartData} cx="50%" cy="50%" innerRadius={55} outerRadius={90} paddingAngle={4} dataKey="value" stroke="none">
+                        {chartData.map((_, i) => <Cell key={i} fill={PIE_COLORS[i % PIE_COLORS.length]} />)}
+                      </Pie>
+                      <Tooltip
+                        contentStyle={{ background: 'var(--surface)', border: '1px solid var(--glass-border)', borderRadius: '0.75rem', color: 'var(--text)' }}
+                        formatter={(v) => [`₹${v.toLocaleString('en-IN')}`, 'Budget']}
+                      />
+                    </PieChart>
+                  </div>
+                </ChartCard>
+
+                <GlassCard className="flex flex-col justify-center" hover={false}>
+                  <h3 className="text-lg font-semibold text-[var(--text)] mb-6">Overall Budget</h3>
+                  <BudgetMeter spent={totalSpent} total={totalBudget || 1} label="Total Spending" currency="₹" />
+                  <div className="grid grid-cols-3 gap-3 mt-6">
+                    <div className="p-3 rounded-xl bg-[var(--glass-bg)]">
+                      <p className="text-xs text-[var(--text-muted)]">Total Budget</p>
+                      <p className="text-lg font-bold text-[var(--primary)]">₹{totalBudget.toLocaleString('en-IN')}</p>
+                    </div>
+                    <div className="p-3 rounded-xl bg-[var(--glass-bg)]">
+                      <p className="text-xs text-[var(--text-muted)]">Spent</p>
+                      <p className="text-lg font-bold text-red-400">₹{totalSpent.toLocaleString('en-IN')}</p>
+                    </div>
+                    <div className="p-3 rounded-xl bg-[var(--glass-bg)]">
+                      <p className="text-xs text-[var(--text-muted)]">Remaining</p>
+                      <p className="text-lg font-bold text-emerald-400">₹{(totalBudget - totalSpent).toLocaleString('en-IN')}</p>
+                    </div>
+                  </div>
+                </GlassCard>
               </div>
-            </ChartCard>
+            )}
 
-            <GlassCard className="flex flex-col justify-center" hover={false}>
-              <h3 className="text-lg font-semibold text-[var(--text)] mb-6">Overall Budget</h3>
-              <BudgetMeter spent={totalSpent} total={totalBudget || 1} label="Total Spending" currency="₹" />
-              <div className="grid grid-cols-3 gap-3 mt-6">
-                <div className="p-3 rounded-xl bg-[var(--glass-bg)]">
-                  <p className="text-xs text-[var(--text-muted)]">Total Budget</p>
-                  <p className="text-lg font-bold text-[var(--primary)]">₹{totalBudget.toLocaleString('en-IN')}</p>
-                </div>
-                <div className="p-3 rounded-xl bg-[var(--glass-bg)]">
-                  <p className="text-xs text-[var(--text-muted)]">Spent</p>
-                  <p className="text-lg font-bold text-red-400">₹{totalSpent.toLocaleString('en-IN')}</p>
-                </div>
-                <div className="p-3 rounded-xl bg-[var(--glass-bg)]">
-                  <p className="text-xs text-[var(--text-muted)]">Remaining</p>
-                  <p className="text-lg font-bold text-emerald-400">₹{(totalBudget - totalSpent).toLocaleString('en-IN')}</p>
-                </div>
+            {/* Section title */}
+            <div className="flex items-center gap-3">
+              <Map size={18} className="text-[var(--primary)]" />
+              <h2 className="text-lg font-bold text-[var(--text)]">
+                {statusFilter ? `${STATUS_CONFIG[statusFilter]?.label || statusFilter} Trips` : 'All Trips'}
+              </h2>
+              <div className="flex-1 h-px bg-gradient-to-r from-[var(--glass-border)] to-transparent" />
+            </div>
+
+            {/* Trips list */}
+            {loading ? (
+              <div className="space-y-4">
+                <LoadingSkeleton type="line" count={4} className="h-28 rounded-2xl" />
               </div>
-            </GlassCard>
-          </div>
-        )}
+            ) : trips.length === 0 ? (
+              <GlassCard className="text-center py-16" hover={false}>
+                <div className="w-20 h-20 rounded-full bg-gradient-to-br from-[var(--primary)]/10 to-[var(--accent)]/10 flex items-center justify-center mx-auto mb-5">
+                  <Globe size={40} className="text-[var(--primary)]" />
+                </div>
+                <p className="text-xl font-semibold text-[var(--text)]">
+                  {statusFilter ? `No ${statusFilter} trips` : 'No trips yet'}
+                </p>
+                <p className="text-sm text-[var(--text-muted)] mb-6 max-w-sm mx-auto">
+                  {statusFilter ? 'Try a different status filter' : 'Your adventure starts here. Create your first trip and start exploring the world!'}
+                </p>
+                {!statusFilter && <Button icon={Plus} onClick={() => setModal(true)}>Create Your First Trip</Button>}
+              </GlassCard>
+            ) : (
+              <div className="space-y-5">
+                <AnimatePresence>
+                  {trips.map((trip, i) => {
+                    const isExpanded = expandedId === trip._id;
+                    const statusCfg = STATUS_CONFIG[trip.status] || STATUS_CONFIG.planning;
+                    const StatusIcon = statusCfg.icon;
+                    const budget = getTripBudgetAmount(trip);
+                    const spent = getTripSpentAmount(trip);
+                    const destination = [trip.destination?.city, trip.destination?.country].filter(Boolean).join(', ');
+                    const daysLeft = trip.status === 'upcoming' ? getDaysLeft(trip.startDate) : null;
+                    const duration = trip.startDate && trip.endDate
+                      ? Math.ceil((new Date(trip.endDate) - new Date(trip.startDate)) / 86400000) + 1
+                      : null;
 
-        {/* Trips list */}
-        {loading ? (
-          <div className="space-y-4">
-            <LoadingSkeleton type="line" count={4} className="h-28 rounded-2xl" />
-          </div>
-        ) : trips.length === 0 ? (
-          <GlassCard className="text-center py-16" hover={false}>
-            <CalendarDays size={48} className="mx-auto text-[var(--text-muted)] mb-4" />
-            <p className="text-lg font-medium text-[var(--text)]">
-              {statusFilter ? `No ${statusFilter} trips` : 'No trips yet'}
-            </p>
-            <p className="text-sm text-[var(--text-muted)] mb-6">
-              {statusFilter ? 'Try a different status filter' : 'Start planning your next adventure'}
-            </p>
-            {!statusFilter && <Button icon={Plus} onClick={() => setModal(true)}>Create Your First Trip</Button>}
-          </GlassCard>
-        ) : (
-          <div className="space-y-5">
-            <AnimatePresence>
-              {trips.map((trip, i) => {
-                const isExpanded = expandedId === trip._id;
-                const statusCfg = STATUS_CONFIG[trip.status] || STATUS_CONFIG.planning;
-                const StatusIcon = statusCfg.icon;
-                const budget = getTripBudgetAmount(trip);
-                const spent = getTripSpentAmount(trip);
-                const destination = [trip.destination?.city, trip.destination?.country].filter(Boolean).join(', ');
-                const daysLeft = trip.status === 'upcoming' ? getDaysLeft(trip.startDate) : null;
-                const duration = trip.startDate && trip.endDate
-                  ? Math.ceil((new Date(trip.endDate) - new Date(trip.startDate)) / 86400000) + 1
-                  : null;
-
-                return (
-                  <motion.div
-                    key={trip._id}
-                    initial={{ opacity: 0, y: 15 }}
-                    animate={{ opacity: 1, y: 0 }}
-                    exit={{ opacity: 0, x: -40 }}
-                    transition={{ delay: i * 0.04 }}
-                    className="bg-[var(--card)] backdrop-blur-xl border border-[var(--glass-border)] rounded-2xl overflow-hidden shadow-[var(--shadow-card)] hover:shadow-lg transition-shadow"
-                  >
-                    {/* Trip Header */}
-                    <button
-                      onClick={() => setExpandedId(isExpanded ? null : trip._id)}
-                      className="w-full flex items-center gap-4 p-5 text-left hover:bg-[var(--glass-bg)]/50 transition-colors"
-                    >
-                      <div className={`w-3 h-3 rounded-full shrink-0 ${statusCfg.dot} ring-4 ring-current/10`} />
-
-                      <div className="flex-1 min-w-0">
-                        <div className="flex items-center gap-2 mb-1.5 flex-wrap">
-                          <h3 className="font-semibold text-lg text-[var(--text)] truncate">{trip.title}</h3>
-                          <span className={`inline-flex items-center gap-1 px-2.5 py-0.5 text-xs font-semibold rounded-full border ${statusCfg.color}`}>
-                            <StatusIcon size={12} />
-                            {statusCfg.label}
-                          </span>
-                          {daysLeft && (
-                            <span className="text-xs font-medium text-amber-400 bg-amber-500/10 px-2 py-0.5 rounded-full">
-                              {daysLeft}
-                            </span>
-                          )}
-                        </div>
-
-                        <div className="flex items-center gap-4 text-sm text-[var(--text-secondary)] flex-wrap">
-                          {destination && (
-                            <span className="flex items-center gap-1">
-                              <MapPin size={14} className="text-[var(--primary)]" />
-                              {destination}
-                            </span>
-                          )}
-                          <span className="flex items-center gap-1">
-                            <CalendarDays size={14} />
-                            {formatDate(trip.startDate)} — {formatDate(trip.endDate)}
-                            {duration && <span className="text-[var(--text-muted)]">({duration}d)</span>}
-                          </span>
-                          {budget > 0 && (
-                            <span className="flex items-center gap-1">
-                              <IndianRupee size={14} />
-                              ₹{spent.toLocaleString('en-IN')} / ₹{budget.toLocaleString('en-IN')}
-                            </span>
-                          )}
-                          {trip.items?.length > 0 && (
-                            <span className="text-[var(--text-muted)]">
-                              {trip.items.length} item{trip.items.length !== 1 ? 's' : ''}
-                            </span>
-                          )}
-                        </div>
-
-                        {budget > 0 && (
-                          <div className="mt-2 h-1.5 rounded-full bg-[var(--glass-bg)] overflow-hidden max-w-xs">
-                            <div
-                              className="h-full rounded-full transition-all duration-700"
-                              style={{
-                                width: `${Math.min((spent / budget) * 100, 100)}%`,
-                                background: spent / budget > 0.9 ? 'var(--t-danger)' : spent / budget > 0.7 ? 'var(--t-warning)' : 'var(--primary)',
-                              }}
+                    return (
+                      <motion.div
+                        key={trip._id}
+                        initial={{ opacity: 0, y: 15 }}
+                        animate={{ opacity: 1, y: 0 }}
+                        exit={{ opacity: 0, x: -40 }}
+                        transition={{ delay: i * 0.04 }}
+                        className="bg-[var(--card)] backdrop-blur-xl border border-[var(--glass-border)] rounded-2xl overflow-hidden shadow-[var(--shadow-card)] hover:shadow-lg transition-all group/card"
+                      >
+                        {/* Destination Image Banner */}
+                        {destination && (
+                          <div className="relative h-32 overflow-hidden">
+                            <img
+                              src={getDestinationImage(trip.destination?.city, trip.destination?.country)}
+                              alt={destination}
+                              className="w-full h-full object-cover transition-transform duration-500 group-hover/card:scale-105"
+                              loading="lazy"
                             />
+                            <div className="absolute inset-0 bg-gradient-to-t from-[var(--card)] via-[var(--card)]/60 to-transparent" />
+                            <div className="absolute bottom-3 left-5 flex items-center gap-2">
+                              <MapPin size={14} className="text-[var(--primary)]" />
+                              <span className="text-sm font-semibold text-[var(--text)] drop-shadow-lg">{destination}</span>
+                            </div>
+                            <div className="absolute top-3 right-3">
+                              <span className={`inline-flex items-center gap-1 px-2.5 py-1 text-xs font-semibold rounded-full border backdrop-blur-sm ${statusCfg.color}`}>
+                                <StatusIcon size={12} />
+                                {statusCfg.label}
+                              </span>
+                            </div>
+                            {daysLeft && (
+                              <div className="absolute top-3 left-5">
+                                <span className="text-xs font-bold text-amber-300 bg-amber-900/60 backdrop-blur-sm px-2.5 py-1 rounded-full">
+                                  {daysLeft}
+                                </span>
+                              </div>
+                            )}
                           </div>
                         )}
-                      </div>
 
-                      <motion.div animate={{ rotate: isExpanded ? 90 : 0 }} transition={{ duration: 0.2 }}>
-                        <ChevronRight size={20} className="text-[var(--text-muted)]" />
-                      </motion.div>
-                    </button>
+                        {/* Trip Header */}
+                        <button
+                          onClick={() => setExpandedId(isExpanded ? null : trip._id)}
+                          className="w-full flex items-center gap-4 p-5 text-left hover:bg-[var(--glass-bg)]/50 transition-colors"
+                        >
+                          {!destination && <div className={`w-3 h-3 rounded-full shrink-0 ${statusCfg.dot} ring-4 ring-current/10`} />}
+
+                          <div className="flex-1 min-w-0">
+                            <div className="flex items-center gap-2 mb-1.5 flex-wrap">
+                              <h3 className="font-semibold text-lg text-[var(--text)] truncate">{trip.title}</h3>
+                              {!destination && (
+                                <span className={`inline-flex items-center gap-1 px-2.5 py-0.5 text-xs font-semibold rounded-full border ${statusCfg.color}`}>
+                                  <StatusIcon size={12} />
+                                  {statusCfg.label}
+                                </span>
+                              )}
+                              {!destination && daysLeft && (
+                                <span className="text-xs font-medium text-amber-400 bg-amber-500/10 px-2 py-0.5 rounded-full">
+                                  {daysLeft}
+                                </span>
+                              )}
+                            </div>
+
+                            <div className="flex items-center gap-4 text-sm text-[var(--text-secondary)] flex-wrap">
+                              <span className="flex items-center gap-1">
+                                <CalendarDays size={14} />
+                                {formatDate(trip.startDate)} — {formatDate(trip.endDate)}
+                                {duration && <span className="text-[var(--text-muted)]">({duration}d)</span>}
+                              </span>
+                              {budget > 0 && (
+                                <span className="flex items-center gap-1">
+                                  <IndianRupee size={14} />
+                                  ₹{spent.toLocaleString('en-IN')} / ₹{budget.toLocaleString('en-IN')}
+                                </span>
+                              )}
+                              {trip.items?.length > 0 && (
+                                <span className="text-[var(--text-muted)]">
+                                  {trip.items.length} item{trip.items.length !== 1 ? 's' : ''}
+                                </span>
+                              )}
+                            </div>
+
+                            {budget > 0 && (
+                              <div className="mt-2 h-1.5 rounded-full bg-[var(--glass-bg)] overflow-hidden max-w-xs">
+                                <div
+                                  className="h-full rounded-full transition-all duration-700"
+                                  style={{
+                                    width: `${Math.min((spent / budget) * 100, 100)}%`,
+                                    background: spent / budget > 0.9 ? 'var(--t-danger)' : spent / budget > 0.7 ? 'var(--t-warning)' : 'var(--primary)',
+                                  }}
+                                />
+                              </div>
+                            )}
+                          </div>
+
+                          <motion.div animate={{ rotate: isExpanded ? 90 : 0 }} transition={{ duration: 0.2 }}>
+                            <ChevronRight size={20} className="text-[var(--text-muted)]" />
+                          </motion.div>
+                        </button>
 
                     {/* Expanded body */}
                     <AnimatePresence>
@@ -617,6 +726,122 @@ const MyTrips = () => {
             </AnimatePresence>
           </div>
         )}
+          </div>
+          {/* END LEFT COLUMN */}
+
+          {/* ===== RIGHT SIDEBAR ===== */}
+          <aside className="space-y-6 hidden lg:block">
+
+            {/* Quick Stats Cards */}
+            <GlassCard className="space-y-4" hover={false}>
+              <h3 className="text-sm font-bold text-[var(--text)] uppercase tracking-wider flex items-center gap-2">
+                <TrendingUp size={14} className="text-[var(--primary)]" />
+                Quick Stats
+              </h3>
+              <div className="grid grid-cols-2 gap-3">
+                {[
+                  { label: 'Upcoming', value: upcomingTrips.length, icon: Plane, color: 'text-amber-400', bg: 'bg-amber-500/10' },
+                  { label: 'Ongoing', value: ongoingTrips.length, icon: TrendingUp, color: 'text-green-400', bg: 'bg-green-500/10' },
+                  { label: 'Completed', value: completedTrips.length, icon: CheckCircle2, color: 'text-purple-400', bg: 'bg-purple-500/10' },
+                  { label: 'Countries', value: destinations, icon: Globe, color: 'text-blue-400', bg: 'bg-blue-500/10' },
+                ].map(stat => {
+                  const SIcon = stat.icon;
+                  return (
+                    <div key={stat.label} className="p-3 rounded-xl bg-[var(--glass-bg)] border border-[var(--glass-border)]">
+                      <div className={`w-8 h-8 rounded-lg ${stat.bg} flex items-center justify-center mb-2`}>
+                        <SIcon size={16} className={stat.color} />
+                      </div>
+                      <p className="text-xl font-bold text-[var(--text)]">{stat.value}</p>
+                      <p className="text-[10px] uppercase tracking-wider text-[var(--text-muted)]">{stat.label}</p>
+                    </div>
+                  );
+                })}
+              </div>
+            </GlassCard>
+
+            {/* Next Trip Highlight */}
+            {nextTrip && (
+              <GlassCard className="overflow-hidden p-0" hover={false}>
+                <div className="relative h-28">
+                  <img
+                    src={getDestinationImage(nextTrip.destination?.city, nextTrip.destination?.country)}
+                    alt="Next trip"
+                    className="w-full h-full object-cover"
+                    loading="lazy"
+                  />
+                  <div className="absolute inset-0 bg-gradient-to-t from-[var(--card)] to-transparent" />
+                  <div className="absolute bottom-2 left-3 right-3">
+                    <p className="text-[10px] uppercase tracking-wider text-[var(--primary)] font-bold">Next Adventure</p>
+                    <p className="text-sm font-bold text-[var(--text)] truncate">{nextTrip.title}</p>
+                  </div>
+                </div>
+                <div className="p-4 space-y-2">
+                  {nextTrip.destination?.city && (
+                    <div className="flex items-center gap-2 text-xs text-[var(--text-secondary)]">
+                      <MapPin size={12} className="text-[var(--primary)]" />
+                      {[nextTrip.destination.city, nextTrip.destination.country].filter(Boolean).join(', ')}
+                    </div>
+                  )}
+                  <div className="flex items-center gap-2 text-xs text-[var(--text-secondary)]">
+                    <CalendarDays size={12} />
+                    {formatDate(nextTrip.startDate)} — {formatDate(nextTrip.endDate)}
+                  </div>
+                  {getDaysLeft(nextTrip.startDate) && (
+                    <div className="mt-2 flex items-center gap-2">
+                      <span className="text-xs font-bold text-amber-400 bg-amber-500/10 px-2.5 py-1 rounded-full flex items-center gap-1">
+                        <Clock size={10} /> {getDaysLeft(nextTrip.startDate)}
+                      </span>
+                    </div>
+                  )}
+                </div>
+              </GlassCard>
+            )}
+
+            {/* Budget Summary Sidebar */}
+            {totalBudget > 0 && (
+              <GlassCard className="space-y-4" hover={false}>
+                <h3 className="text-sm font-bold text-[var(--text)] uppercase tracking-wider flex items-center gap-2">
+                  <Wallet size={14} className="text-[var(--primary)]" />
+                  Budget Summary
+                </h3>
+                <BudgetMeter spent={totalSpent} total={totalBudget} label="Total" currency="₹" />
+                <div className="space-y-2">
+                  <div className="flex justify-between items-center text-sm">
+                    <span className="text-[var(--text-muted)]">Budget</span>
+                    <span className="font-semibold text-[var(--primary)]">₹{totalBudget.toLocaleString('en-IN')}</span>
+                  </div>
+                  <div className="flex justify-between items-center text-sm">
+                    <span className="text-[var(--text-muted)]">Spent</span>
+                    <span className="font-semibold text-red-400">₹{totalSpent.toLocaleString('en-IN')}</span>
+                  </div>
+                  <div className="h-px bg-[var(--glass-border)]" />
+                  <div className="flex justify-between items-center text-sm">
+                    <span className="text-[var(--text-muted)]">Remaining</span>
+                    <span className={`font-bold ${totalBudget - totalSpent >= 0 ? 'text-emerald-400' : 'text-red-400'}`}>
+                      ₹{Math.abs(totalBudget - totalSpent).toLocaleString('en-IN')}
+                      {totalBudget - totalSpent < 0 && ' over'}
+                    </span>
+                  </div>
+                </div>
+              </GlassCard>
+            )}
+
+            {/* Inspiration Quote */}
+            <GlassCard className="relative overflow-hidden" hover={false}>
+              <div className="absolute top-0 right-0 w-20 h-20 bg-gradient-to-bl from-[var(--primary)]/10 to-transparent rounded-bl-full" />
+              <Sparkles size={16} className="text-[var(--primary)] mb-3" />
+              <p className="text-sm italic text-[var(--text-secondary)] leading-relaxed">"{quote.text}"</p>
+              <p className="text-xs text-[var(--text-muted)] mt-2 font-medium">— {quote.author}</p>
+            </GlassCard>
+
+            {/* Quick Action */}
+            <Button icon={Plus} onClick={() => setModal(true)} className="w-full justify-center">
+              Plan New Trip
+            </Button>
+          </aside>
+        </div>
+        {/* END GRID */}
+
       </div>
 
       {/* Create Trip Modal */}

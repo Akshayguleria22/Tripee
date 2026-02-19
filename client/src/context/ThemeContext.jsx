@@ -6,7 +6,7 @@ const THEMES = [
   { id: 'dark',     label: 'Dark',     icon: '🌙', accent: '#6366f1' },
   { id: 'light',    label: 'Light',    icon: '☀️', accent: '#6366f1' },
   { id: 'beach',    label: 'Beach',    icon: '🏖️', accent: '#0ea5e9' },
-  { id: 'mountain', label: 'Mountain', icon: '⛰️', accent: '#059669' },
+  { id: 'cartoon',  label: 'Cartoon',  icon: '🎨', accent: '#f43f5e' },
 ];
 
 const VALID_IDS = new Set(THEMES.map(t => t.id));

@@ -6,6 +6,11 @@ const {
 	getCulturalContext,
 	getTripSuggestions,
 } = require('../services/groqService');
+const {
+	getRecommendedPlaces,
+	getRecommendedArtifacts,
+	getSimilarArtifacts,
+} = require('../services/recommendationService');
 
 const router = express.Router();
 
@@ -102,6 +107,82 @@ router.get(
 				provider: 'groq',
 			},
 		});
+	}),
+);
+
+/**
+ * @route   POST /api/v1/ai/recommendations/places
+ * @desc    Get interest-based place recommendations for a destination
+ * @access  Public
+ */
+router.post(
+	'/recommendations/places',
+	optionalAuth,
+	asyncHandler(async (req, res) => {
+		const { interests, city, country, lat, lon, limit } = req.body;
+
+		if (!interests || !Array.isArray(interests) || interests.length === 0) {
+			throw new AppError('interests[] is required', 400);
+		}
+
+		const places = await getRecommendedPlaces({
+			interests,
+			city: city?.trim(),
+			country: country?.trim(),
+			lat: lat ? parseFloat(lat) : undefined,
+			lon: lon ? parseFloat(lon) : undefined,
+			limit: Math.min(parseInt(limit) || 20, 50),
+		});
+
+		res.json({ success: true, data: { places, count: places.length } });
+	}),
+);
+
+/**
+ * @route   POST /api/v1/ai/recommendations/artifacts
+ * @desc    Get interest-based artifact recommendations
+ * @access  Public
+ */
+router.post(
+	'/recommendations/artifacts',
+	optionalAuth,
+	asyncHandler(async (req, res) => {
+		const { interests, limit } = req.body;
+
+		if (!interests || !Array.isArray(interests) || interests.length === 0) {
+			throw new AppError('interests[] is required', 400);
+		}
+
+		const artifacts = await getRecommendedArtifacts({
+			interests,
+			limit: Math.min(parseInt(limit) || 20, 50),
+		});
+
+		res.json({ success: true, data: { artifacts, count: artifacts.length } });
+	}),
+);
+
+/**
+ * @route   GET /api/v1/ai/recommendations/similar/:artifactId
+ * @desc    Get similar artifacts (same category/culture/tags)
+ * @access  Public
+ */
+router.get(
+	'/recommendations/similar/:artifactId',
+	asyncHandler(async (req, res) => {
+		const { artifactId } = req.params;
+		const { limit } = req.query;
+
+		if (!artifactId || artifactId.length !== 24) {
+			throw new AppError('Valid artifact ID is required', 400);
+		}
+
+		const artifacts = await getSimilarArtifacts(
+			artifactId,
+			Math.min(parseInt(limit) || 8, 20),
+		);
+
+		res.json({ success: true, data: { artifacts, count: artifacts.length } });
 	}),
 );
 

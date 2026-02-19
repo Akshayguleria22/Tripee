@@ -29,7 +29,7 @@
 
 import axios from 'axios';
 
-const API_BASE_URL = import.meta.env.VITE_API_URL || 'http://localhost:4000/api/v1';
+const API_BASE_URL = import.meta.env.VITE_API_URL || 'http://127.0.0.1:4000/api/v1';
 
 const isUsableStoredValue = (value) => {
   if (typeof value !== 'string') return false;
@@ -149,6 +149,11 @@ export const authAPI = {
   resetPassword: (token, password) => api.post('/auth/reset-password', { token, password }),
   /** @param {string} token — Google id_token */
   googleAuth: (token) => api.post('/auth/google', { token }),
+  getMe: () => api.get('/auth/me'),
+  /** @param {{name?: string, email?: string}} data */
+  updateMe: (data) => api.put('/auth/me', data),
+  /** @param {{language?: string, currency?: string, notifications?: {email?: boolean, push?: boolean}}} data */
+  updatePreferences: (data) => api.put('/auth/preferences', data),
 };
 
 // ── Artifact APIs ───────────────────────────────────────
@@ -161,6 +166,10 @@ export const artifactAPI = {
   search: (params) => api.get('/artifacts/search', { params }),
   /** @param {string} id */
   getRelated: (id) => api.get(`/artifacts/${id}/related`),
+  /** Get trending artifacts (most viewed + highest rated) */
+  getTrending: (params) => api.get('/artifacts/trending', { params }),
+  /** Metadata-based fallback search */
+  searchFallback: (params) => api.get('/artifacts/search-fallback', { params }),
 };
 
 // ── Image APIs ──────────────────────────────────────────
@@ -210,6 +219,8 @@ export const tripAPI = {
   getBudget: (id) => api.get(`/trips/${id}/budget`),
   /** @param {string} id */
   getSummary: (id) => api.get(`/trips/${id}/summary`),
+  /** Get the user's active trip context (ongoing or nearest upcoming) */
+  getContext: () => api.get('/trips/context'),
 };
 
 // ── Place APIs ──────────────────────────────────────────
@@ -220,6 +231,10 @@ export const placeAPI = {
   getById: (id) => api.get(`/places/${id}`),
   /** @param {{lat: number, lng: number, radius?: number}} params */
   getNearby: (params) => api.get('/places/nearby', { params }),
+  /** Get trending places (highest rated/most popular) */
+  getTrending: (params) => api.get('/places/trending', { params }),
+  /** Get public stats for landing page */
+  getPublicStats: () => api.get('/places/public-stats'),
 };
 
 // ── Review APIs ─────────────────────────────────────────
@@ -248,6 +263,12 @@ export const aiAPI = {
   getTripSuggestions: (data) => api.post('/ai/trip-suggestions', data),
   /** Check if AI service is available */
   getStatus: () => api.get('/ai/status'),
+  /** @param {{ interests: string[], city?: string, country?: string, lat?: number, lon?: number, limit?: number }} data */
+  getRecommendedPlaces: (data) => api.post('/ai/recommendations/places', data),
+  /** @param {{ interests: string[], limit?: number }} data */
+  getRecommendedArtifacts: (data) => api.post('/ai/recommendations/artifacts', data),
+  /** @param {string} artifactId  @param {{ limit?: number }} [params] */
+  getSimilarArtifacts: (artifactId, params) => api.get(`/ai/recommendations/similar/${artifactId}`, { params }),
 };
 
 // ── External Data APIs ──────────────────────────────────
@@ -260,6 +281,8 @@ export const externalAPI = {
   getWikiSummary: (q) => api.get('/external/wiki-summary', { params: { q } }),
   /** @param {{ to_lat: number, to_lon: number, to_name?: string, from_lat?: number, from_lon?: number, mode?: string }} params */
   getDirections: (params) => api.get('/external/directions', { params }),
+  /** @param {{ lat: number, lon: number, radius?: number, destination?: string }} params — nearby hotels & restaurants */
+  getNearbyServices: (params) => api.get('/external/nearby-services', { params }),
 };
 
 // ── Admin APIs ──────────────────────────────────────────

@@ -9,3 +9,4 @@ export { default as BudgetMeter } from './BudgetMeter';
 export { default as TripAccordion } from './TripAccordion';
 export { default as ChartCard } from './ChartCard';
 export { default as CulturalContextModal } from './CulturalContextModal';
+export { default as FloatingDecorations } from './FloatingDecorations';

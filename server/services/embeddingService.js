@@ -1,5 +1,6 @@
 const Bull = require('bull');
 const axios = require('axios');
+const FormData = require('form-data');
 const ArtifactImage = require('../models/ArtifactImage');
 const ArtifactEmbedding = require('../models/ArtifactEmbedding');
 const { s3 } = require('../utils/s3');
@@ -17,7 +18,12 @@ if (redisClient) {
 	console.log('ℹ️  Image uploads will work, but embeddings won\'t be generated automatically');
 }
 
-const ML_SERVICE_URL = process.env.ML_SERVICE_URL || 'http://localhost:8000';
+const normalizeMlServiceUrl = (url) => {
+	if (!url) return 'http://127.0.0.1:8000';
+	return url.replace('://localhost', '://127.0.0.1');
+};
+
+const ML_SERVICE_URL = normalizeMlServiceUrl(process.env.ML_SERVICE_URL || 'http://127.0.0.1:8000');
 
 /**
  * Add job to embedding queue
@@ -72,14 +78,18 @@ if (embeddingQueue) {
 			}).promise();
 
 			// Send to ML service for embedding generation
+			const formData = new FormData();
+			formData.append('file', s3Object.Body, {
+				filename: `${imageId}.jpg`,
+				contentType: 'image/jpeg',
+			});
+
 			const startTime = Date.now();
 			const response = await axios.post(
 				`${ML_SERVICE_URL}/embed`,
-				s3Object.Body,
+				formData,
 				{
-					headers: {
-						'Content-Type': 'image/jpeg',
-					},
+					headers: formData.getHeaders(),
 					maxBodyLength: Infinity,
 					timeout: 30000,
 				}

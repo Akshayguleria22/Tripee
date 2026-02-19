@@ -2,7 +2,7 @@ import { useState, useEffect } from 'react';
 import { useParams, useNavigate, Link } from 'react-router-dom';
 import {
   Card, Tag, Button, Descriptions, Skeleton, Divider, Rate,
-  Typography, Space, Tabs, List, Image, Tooltip,
+  Typography, Space, Tabs, Image, Tooltip,
 } from 'antd';
 import {
   ArrowLeftOutlined, EnvironmentOutlined, LinkOutlined, CompassOutlined,
@@ -14,6 +14,17 @@ import MapView from '../components/map/MapView';
 import PageTransition from '../components/layout/PageTransition';
 
 const { Title, Text, Paragraph } = Typography;
+
+const weatherIconUrl = (value) => {
+  if (!value) return null;
+  if (String(value).startsWith('http')) return value;
+  return `https://openweathermap.org/img/wn/${value}@2x.png`;
+};
+
+const safeRound = (value, fallback = 0) => {
+  const parsed = Number(value);
+  return Number.isFinite(parsed) ? Math.round(parsed) : fallback;
+};
 
 const PlaceDetail = () => {
   const { id } = useParams();
@@ -27,6 +38,7 @@ const PlaceDetail = () => {
   const [nearbyAttractions, setNearby] = useState([]);
   const [directionsUrl, setDirectionsUrl] = useState('');
   const [placeArtifacts, setPlaceArtifacts] = useState([]);
+  const [nearbyServices, setNearbyServices] = useState({ hotels: [], restaurants: [] });
 
   /* ── Fetch place + side-loads ────────────────────────── */
   useEffect(() => {
@@ -80,6 +92,18 @@ const PlaceDetail = () => {
             externalAPI.getDirections({ to_lat: coords[1], to_lon: coords[0], to_name: data.name })
               .then(r => setDirectionsUrl((r.data?.data || r.data)?.url || ''))
               .catch(() => {})
+          );
+        }
+
+        // Nearby hotels & restaurants
+        if (coords) {
+          promises.push(
+            externalAPI.getNearbyServices({ lat: coords[1], lon: coords[0], destination: data.name, radius: 3000, allowAiFallback: false })
+              .then(r => {
+                const d = r.data?.data || r.data;
+                setNearbyServices({ hotels: d?.hotels || [], restaurants: d?.restaurants || [] });
+              })
+              .catch(() => { })
           );
         }
 
@@ -147,19 +171,28 @@ const PlaceDetail = () => {
   ];
 
   const heroImage =
+    place.imageUrl ||
     place.images?.[0] ||
     wiki?.thumbnail?.source ||
-    'https://images.unsplash.com/photo-1564399579883-451a5d44ec08?w=800&q=80';
+    null;
 
   return (
     <PageTransition>
       {/* Hero */}
       <section className="relative -mt-20 h-80 sm:h-96 overflow-hidden">
-        <img
-          src={heroImage}
-          alt={place.name}
-          className="absolute inset-0 w-full h-full object-cover"
-        />
+        {heroImage ? (
+          <img
+            src={heroImage}
+            alt={place.name}
+            className="absolute inset-0 w-full h-full object-cover"
+            onError={(e) => { e.currentTarget.style.display = 'none'; e.currentTarget.nextElementSibling?.classList.remove('hidden'); }}
+          />
+        ) : null}
+        <div className={`absolute inset-0 bg-gradient-to-br from-[var(--primary)]/30 via-[var(--surface)] to-[var(--accent)]/20 ${heroImage ? 'hidden' : ''} flex items-center justify-center`}>
+          <div className="w-20 h-20 rounded-full bg-[var(--primary)]/10 flex items-center justify-center">
+            <EnvironmentOutlined style={{ fontSize: 32, color: 'var(--primary)' }} />
+          </div>
+        </div>
         <div className="absolute inset-0 bg-gradient-to-t from-[var(--background)] via-[var(--background)]/50 to-transparent" />
         <div className="absolute bottom-0 left-0 right-0 p-6 max-w-5xl mx-auto">
           <Button
@@ -234,10 +267,12 @@ const PlaceDetail = () => {
             >
               <Title level={4} style={{ color: 'var(--text)' }}>Visitor Information</Title>
               <Descriptions
-                column={{ xs: 1, sm: 2 }}
+                column={1}
                 size="small"
-                labelStyle={{ color: 'var(--text-muted)' }}
-                contentStyle={{ color: 'var(--text)' }}
+                styles={{
+                  label: { color: 'var(--text-muted)' },
+                  content: { color: 'var(--text)' },
+                }}
               >
                 {place.contact?.phone && (
                   <Descriptions.Item label="Phone">{place.contact.phone}</Descriptions.Item>
@@ -267,7 +302,7 @@ const PlaceDetail = () => {
                   </Descriptions.Item>
                 )}
                 {place.address && (
-                  <Descriptions.Item label="Address" span={2}>{place.address}</Descriptions.Item>
+                  <Descriptions.Item label="Address">{place.address}</Descriptions.Item>
                 )}
               </Descriptions>
 
@@ -356,34 +391,66 @@ const PlaceDetail = () => {
                 style={{ background: 'var(--card)', borderColor: 'var(--glass-border)' }}
                 styles={{ header: { borderColor: 'var(--glass-border)' } }}
               >
-                <List
-                  dataSource={nearbyAttractions}
-                  renderItem={(item) => (
-                    <List.Item
-                      actions={
-                        item.directionsUrl
-                          ? [<a href={item.directionsUrl} target="_blank" rel="noreferrer" key="dir">
-                              <Button size="small" icon={<CompassOutlined />}>Directions</Button>
-                            </a>]
-                          : undefined
-                      }
-                    >
-                      <List.Item.Meta
-                        title={
-                          <span style={{ color: 'var(--text)' }}>
-                            {item.name || 'Unnamed attraction'}
-                          </span>
-                        }
-                        description={
-                          <span style={{ color: 'var(--text-muted)' }}>
-                            {item.kinds?.split(',').slice(0, 3).join(', ') || ''}
-                            {item.dist ? ` • ${Math.round(item.dist)}m away` : ''}
-                          </span>
-                        }
-                      />
-                    </List.Item>
-                  )}
-                />
+                <div className="space-y-2">
+                  {nearbyAttractions.map((item, idx) => (
+                    <div key={idx} className="flex items-center justify-between gap-3 p-3 rounded-xl bg-[var(--glass-bg)] border border-[var(--glass-border)]">
+                      <div className="min-w-0 flex-1">
+                        <p className="text-sm font-medium text-[var(--text)] truncate">
+                          {item.name || 'Unnamed attraction'}
+                        </p>
+                        <p className="text-xs text-[var(--text-muted)] truncate">
+                          {item.kinds?.split(',').slice(0, 3).join(', ') || ''}
+                          {item.dist ? ` • ${Math.round(item.dist)}m away` : ''}
+                        </p>
+                      </div>
+                      {item.directionsUrl && (
+                        <a href={item.directionsUrl} target="_blank" rel="noreferrer">
+                          <Button size="small" icon={<CompassOutlined />}>Directions</Button>
+                        </a>
+                      )}
+                    </div>
+                  ))}
+                </div>
+              </Card>
+            )}
+
+            {/* Nearby Hotels & Restaurants */}
+            {(nearbyServices.hotels.length > 0 || nearbyServices.restaurants.length > 0) && (
+              <Card
+                title={<span style={{ color: 'var(--text)' }}><EnvironmentOutlined /> Nearby Services</span>}
+                style={{ background: 'var(--card)', borderColor: 'var(--glass-border)' }}
+                styles={{ header: { borderColor: 'var(--glass-border)' } }}
+              >
+                {nearbyServices.hotels.length > 0 && (
+                  <>
+                    <Text strong style={{ color: 'var(--text)', display: 'block', marginBottom: 8 }}>Hotels & Stays</Text>
+                    <div className="space-y-2 mb-4">
+                      {nearbyServices.hotels.slice(0, 5).map((item, idx) => (
+                        <div key={idx} className="flex items-center gap-3 p-2.5 rounded-xl bg-[var(--glass-bg)] border border-[var(--glass-border)]">
+                          <div className="min-w-0 flex-1">
+                            <p className="text-sm font-medium text-[var(--text)] truncate">{item.name || 'Hotel'}</p>
+                            <p className="text-xs text-[var(--text-muted)] truncate">{item.address || ''}{item.stars ? ` • ${item.stars}★` : ''}</p>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  </>
+                )}
+                {nearbyServices.restaurants.length > 0 && (
+                  <>
+                    <Text strong style={{ color: 'var(--text)', display: 'block', marginTop: 12, marginBottom: 8 }}>Restaurants & Cafes</Text>
+                    <div className="space-y-2">
+                      {nearbyServices.restaurants.slice(0, 5).map((item, idx) => (
+                        <div key={idx} className="flex items-center gap-3 p-2.5 rounded-xl bg-[var(--glass-bg)] border border-[var(--glass-border)]">
+                          <div className="min-w-0 flex-1">
+                            <p className="text-sm font-medium text-[var(--text)] truncate">{item.name || 'Restaurant'}</p>
+                            <p className="text-xs text-[var(--text-muted)] truncate">{item.cuisine || ''}{item.address ? ` • ${item.address}` : ''}</p>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  </>
+                )}
               </Card>
             )}
           </div>
@@ -400,23 +467,23 @@ const PlaceDetail = () => {
                 <div className="flex items-center gap-3">
                   {weather.current.icon && (
                     <img
-                      src={`https://openweathermap.org/img/wn/${weather.current.icon}@2x.png`}
+                      src={weather.current.iconUrl || weatherIconUrl(weather.current.icon)}
                       alt=""
                       className="w-14 h-14"
                     />
                   )}
                   <div>
                     <Text style={{ color: 'var(--text)', fontSize: 24, fontWeight: 700 }}>
-                      {Math.round(weather.current.temp)}°C
+                      {safeRound(weather.current.temp)}°C
                     </Text>
                     <br />
                     <Text style={{ color: 'var(--text-secondary)', fontSize: 13 }}>
-                      {weather.current.description}
+                      {weather.current.description || weather.current.weather?.description || 'Weather update'}
                     </Text>
                   </div>
                 </div>
                 <Text style={{ color: 'var(--text-muted)', fontSize: 12, display: 'block', marginTop: 8 }}>
-                  Humidity: {weather.current.humidity}% &nbsp;|&nbsp; Wind: {weather.current.windSpeed} m/s
+                  Humidity: {safeRound(weather.current.humidity)}% &nbsp;|&nbsp; Wind: {Number(weather.current.windSpeed ?? weather.current.wind?.speed ?? 0).toFixed(1)} m/s
                 </Text>
 
                 {/* Forecast */}
@@ -432,13 +499,13 @@ const PlaceDetail = () => {
                           </Text>
                           {d.icon && (
                             <img
-                              src={`https://openweathermap.org/img/wn/${d.icon}.png`}
+                              src={d.iconUrl || weatherIconUrl(d.icon)}
                               alt=""
                               className="w-8 h-8 mx-auto"
                             />
                           )}
                           <Text style={{ color: 'var(--text)', fontSize: 11 }}>
-                            {Math.round(d.tempMax)}°
+                            {safeRound(d.tempMax ?? d.temp_max)}°
                           </Text>
                         </div>
                       ))}
@@ -454,7 +521,7 @@ const PlaceDetail = () => {
               style={{ background: 'var(--card)', borderColor: 'var(--glass-border)' }}
               styles={{ header: { borderColor: 'var(--glass-border)' } }}
             >
-              <Space direction="vertical" className="w-full">
+              <Space orientation="vertical" className="w-full">
                 {place.contact?.website && (
                   <a href={place.contact.website} target="_blank" rel="noreferrer">
                     <Button block icon={<GlobalOutlined />}>Official Website</Button>

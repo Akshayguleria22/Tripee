@@ -3,15 +3,24 @@ import { Link, useNavigate } from 'react-router-dom';
 import { motion } from 'framer-motion';
 import {
   ArrowRight, Camera, Sparkles, MapPin, Star,
-  Calendar, Compass, Clock3, Wallet,
+  Calendar, Compass, Clock3, Wallet, Globe,
+  Plane, Heart, TrendingUp, Award,
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { artifactAPI, tripAPI } from '../services/api';
 import { handleApiResponse } from '../utils/apiHelpers';
 import { fadeUpInView, cardHoverLift, btnScale, fadeUpDelayed } from '../utils/motion';
 import PageTransition from '../components/layout/PageTransition';
-import { GlassCard } from '../components/ui';
+import { GlassCard, FloatingDecorations } from '../components/ui';
 import TripPlannerForm from '../components/trip/TripPlannerForm';
+
+const TRAVEL_TIPS = [
+  { emoji: '🕐', tip: 'Visit popular monuments early morning for fewer crowds.' },
+  { emoji: '📱', tip: 'Download offline maps — they are lifesavers in remote areas.' },
+  { emoji: '🍜', tip: 'Eat where locals eat — best food, best prices.' },
+  { emoji: '📸', tip: 'Golden hour (sunrise/sunset) gives the best travel photos.' },
+  { emoji: '💰', tip: 'Keep 15–20% budget buffer for surprises and local gems.' },
+];
 
 const QUICK_ACTIONS = [
   { icon: Compass, label: 'Explore Artifacts', to: '/explore' },
@@ -57,11 +66,25 @@ const Home = () => {
           className="absolute inset-0 w-full h-full object-cover"
         />
         <div className="absolute inset-0 bg-gradient-to-t from-[var(--background)] via-[var(--background)]/55 to-transparent" />
+        <FloatingDecorations variant="default" />
+
+        {/* Passport stamp decoration */}
+        <div className="absolute top-28 right-8 opacity-10 -rotate-12 pointer-events-none hidden lg:block">
+          <div className="w-24 h-24 rounded-full border-4 border-dashed border-[var(--text)] flex items-center justify-center">
+            <div className="text-center">
+              <p className="text-[10px] font-bold text-[var(--text)] uppercase">Dashboard</p>
+              <p className="text-[8px] text-[var(--text)]">✈️ Tripee</p>
+            </div>
+          </div>
+        </div>
+
         <div className="relative z-10 max-w-7xl mx-auto px-6 pb-8 w-full">
           <motion.div {...fadeUpInView()}>
-            <p className="text-sm text-[var(--text-muted)]">Planner Dashboard</p>
+            <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-[var(--primary)]/10 border border-[var(--primary)]/20 text-[var(--primary)] text-sm font-medium mb-2">
+              <Compass size={14} /> Planner Dashboard
+            </div>
             <h1 className="text-3xl sm:text-4xl font-bold text-[var(--text)] mt-1">
-              Welcome back, {firstName}
+              Welcome back, {firstName} <motion.span animate={{ rotate: [0, 14, -8, 14, 0] }} transition={{ repeat: Infinity, duration: 2.5 }} className="inline-block">👋</motion.span>
             </h1>
             <p className="text-[var(--text-secondary)] mt-1">
               Build a smarter cultural itinerary with AI suggestions and curated highlights.
@@ -144,11 +167,21 @@ const Home = () => {
                     {highlights.map((a, i) => (
                       <motion.div key={a._id} {...fadeUpDelayed(i, 0.08)} {...cardHoverLift}>
                         <div className="rounded-2xl border border-[var(--glass-border)] overflow-hidden bg-[var(--glass-bg)]">
-                          <img
-                            src={a.imageUrl || a.images?.[0]?.thumbnailUrl || a.images?.[0]?.url || 'https://images.unsplash.com/photo-1507525428034-b723cf961d3e?w=400&q=75'}
-                            alt={a.title}
-                            className="w-full h-36 object-cover"
-                          />
+                          {(a.imageUrl || a.images?.[0]?.thumbnailUrl || a.images?.[0]?.url) ? (
+                            <img
+                              src={a.imageUrl || a.images?.[0]?.thumbnailUrl || a.images?.[0]?.url}
+                              alt={a.title}
+                              className="w-full h-36 object-cover"
+                              onError={(e) => { e.currentTarget.style.display = 'none'; }}
+                            />
+                          ) : (
+                            <div className="w-full h-36 bg-gradient-to-br from-[var(--primary)]/20 via-[var(--surface)] to-[var(--accent)]/20 flex items-center justify-center">
+                              <div className="text-center px-4">
+                                <Sparkles size={20} className="mx-auto mb-1 text-[var(--primary)]" />
+                                <span className="text-xs text-[var(--text-muted)] line-clamp-1">{a.title}</span>
+                              </div>
+                            </div>
+                          )}
                           <div className="p-3">
                             <h3 className="font-semibold text-[var(--text)] line-clamp-1">{a.title}</h3>
                             <p className="text-xs text-[var(--text-muted)] mt-1 flex items-center gap-1">
@@ -192,12 +225,17 @@ const Home = () => {
               </motion.div>
 
               <motion.div {...fadeUpInView(0.12)}>
-                <GlassCard className="p-5" animate={false}>
-                  <h3 className="text-base font-bold text-[var(--text)] mb-3">Planning Tips</h3>
+                <GlassCard className="p-5 relative overflow-hidden" animate={false}>
+                  <div className="absolute -top-4 -right-3 text-6xl opacity-10">💡</div>
+                  <h3 className="text-base font-bold text-[var(--text)] mb-4 flex items-center gap-2">
+                    <span className="text-lg">📝</span> Planning Tips
+                  </h3>
                   <div className="space-y-3 text-sm text-[var(--text-secondary)]">
-                    <p className="flex items-start gap-2"><Clock3 size={15} className="mt-0.5 text-[var(--primary)]" /> Start with must-see places, then fit nearby activities.</p>
-                    <p className="flex items-start gap-2"><Wallet size={15} className="mt-0.5 text-[var(--primary)]" /> Keep 15–20% budget buffer for local transport and surprises.</p>
-                    <p className="flex items-start gap-2"><Sparkles size={15} className="mt-0.5 text-[var(--primary)]" /> Use AI itinerary to generate day-wise structure quickly.</p>
+                    {TRAVEL_TIPS.map((t, i) => (
+                      <motion.p key={i} initial={{ opacity: 0, x: -10 }} animate={{ opacity: 1, x: 0 }} transition={{ delay: 0.1 * i }} className="flex items-start gap-2">
+                        <span className="text-base">{t.emoji}</span> {t.tip}
+                      </motion.p>
+                    ))}
                   </div>
                 </GlassCard>
               </motion.div>
@@ -220,18 +258,38 @@ const Home = () => {
               </motion.div>
 
               <motion.div {...fadeUpInView(0.2)}>
-                <GlassCard className="text-center py-8 px-5" animate={false} glow>
-                  <Camera size={28} className="mx-auto mb-2 text-[var(--primary)]" />
-                  <p className="font-semibold text-[var(--text)]">Try Visual Search</p>
+                <GlassCard className="text-center py-8 px-5 relative overflow-hidden" animate={false} glow>
+                  <div className="absolute -top-6 -left-6 text-7xl opacity-10">📷</div>
+                  <motion.div
+                    animate={{ y: [0, -4, 0], rotate: [0, 3, -3, 0] }}
+                    transition={{ repeat: Infinity, duration: 3 }}
+                  >
+                    <Camera size={32} className="mx-auto mb-3 text-[var(--primary)]" />
+                  </motion.div>
+                  <p className="font-semibold text-[var(--text)]">Try Visual Search 🔍</p>
                   <p className="text-xs text-[var(--text-muted)] mt-1 mb-4">Upload an image and discover related artifacts instantly.</p>
                   <Link to="/visual-search">
                     <motion.button
                       {...btnScale}
-                      className="inline-flex items-center gap-2 px-4 py-2.5 text-sm font-semibold text-white bg-[var(--primary)] rounded-xl"
+                      className="inline-flex items-center gap-2 px-4 py-2.5 text-sm font-semibold text-white bg-gradient-to-r from-[var(--primary)] to-[var(--accent)] rounded-xl shadow-lg"
                     >
                       Open Visual Search <Camera size={14} />
                     </motion.button>
                   </Link>
+                </GlassCard>
+              </motion.div>
+
+              {/* Fun travel fact */}
+              <motion.div {...fadeUpInView(0.24)}>
+                <GlassCard className="relative overflow-hidden" animate={false}>
+                  <div className="absolute -bottom-3 -right-3 opacity-10">
+                    <Globe size={48} className="text-[var(--primary)]" />
+                  </div>
+                  <span className="text-2xl mb-2 block">🌍</span>
+                  <p className="text-sm text-[var(--text-secondary)] italic leading-relaxed">
+                    "Not all those who wander are lost."
+                  </p>
+                  <p className="text-xs text-[var(--text-muted)] mt-1">— J.R.R. Tolkien</p>
                 </GlassCard>
               </motion.div>
             </div>

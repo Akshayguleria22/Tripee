@@ -1,21 +1,18 @@
-from fastapi import FastAPI, File, UploadFile, HTTPException
+from fastapi import FastAPI, File, UploadFile, HTTPException, Query
 from fastapi.middleware.cors import CORSMiddleware
 from PIL import Image
 import io
 import numpy as np
-from typing import List
+from typing import List, Optional
 import uvicorn
-
-# For production, use actual CLIP model
-# For now, we'll create a mock service that returns random vectors
+import os
 
 app = FastAPI(
     title="Tripee ML Service",
-    description="Image embedding generation service for Tripee artifact recognition",
-    version="1.0.0"
+    description="Image embedding generation + text-based visual search for Tripee artifact recognition",
+    version="2.0.0"
 )
 
-# Enable CORS
 app.add_middleware(
     CORSMiddleware,
     allow_origins=["*"],
@@ -24,155 +21,273 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
-# Mock CLIP model for MVP
-# In production, load actual CLIP model:
-# import clip
-# import torch
-# device = "cuda" if torch.cuda.is_available() else "cpu"
-# model, preprocess = clip.load("ViT-L/14", device=device)
+# ── CLIP model loading (real model when torch+clip installed, mock otherwise) ──
+
+_clip_model = None
+_clip_preprocess = None
+_clip_tokenize = None
+_device = "cpu"
+_model_name = "clip-vit-l-14 (mock)"
+
+try:
+    import torch
+    import clip as clip_module
+
+    _device = "cuda" if torch.cuda.is_available() else "cpu"
+    _clip_model, _clip_preprocess = clip_module.load("ViT-L/14", device=_device)
+    _clip_tokenize = clip_module.tokenize
+    _model_name = "clip-vit-l-14"
+    print(f"✅ CLIP model loaded on {_device}")
+except ImportError:
+    print("⚠️  torch/clip not installed — running in mock embedding mode")
+except Exception as e:
+    print(f"⚠️  CLIP load failed ({e}) — running in mock embedding mode")
+
+
+def _embed_image_real(image: Image.Image) -> np.ndarray:
+    """Generate embedding using real CLIP model."""
+    import torch
+    img_input = _clip_preprocess(image).unsqueeze(0).to(_device)
+    with torch.no_grad():
+        features = _clip_model.encode_image(img_input)
+        features /= features.norm(dim=-1, keepdim=True)
+    return features.cpu().numpy().flatten()
+
+
+def _embed_text_real(text: str) -> np.ndarray:
+    """Generate text embedding using real CLIP model."""
+    import torch
+    tokens = _clip_tokenize([text]).to(_device)
+    with torch.no_grad():
+        features = _clip_model.encode_text(tokens)
+        features /= features.norm(dim=-1, keepdim=True)
+    return features.cpu().numpy().flatten()
+
+
+def _embed_image_mock(image: Image.Image, contents: bytes) -> np.ndarray:
+    """Mock embedding for dev (deterministic based on image hash)."""
+    np.random.seed(hash(contents) % (2**32))
+    return np.random.randn(512)
+
+
+def _embed_text_mock(text: str) -> np.ndarray:
+    """Mock text embedding for dev."""
+    np.random.seed(hash(text) % (2**32))
+    return np.random.randn(512)
+
+
+# ── Endpoints ──────────────────────────────────────────────────────────────────
 
 @app.get("/")
 def root():
     return {
         "service": "Tripee ML Service",
-        "version": "1.0.0",
+        "version": "2.0.0",
         "status": "running",
+        "model": _model_name,
+        "device": _device,
         "endpoints": {
             "embed": "/embed",
+            "embed_text": "/embed-text",
             "batch_embed": "/batch-embed",
-            "health": "/health"
-        }
+            "compare": "/compare",
+            "hybrid_search": "/hybrid-search",
+            "health": "/health",
+        },
     }
+
 
 @app.get("/health")
 def health_check():
     return {
         "status": "healthy",
-        "model": "clip-vit-l-14 (mock)",
-        "device": "cpu"
+        "model": _model_name,
+        "device": _device,
+        "real_model": _clip_model is not None,
     }
+
 
 @app.post("/embed")
 async def generate_embedding(file: UploadFile = File(...)):
-    """
-    Generate embedding vector for a single image
-    
-    Returns:
-        - vector: List of floats (embedding)
-        - confidence: Float (0-1)
-    """
+    """Generate embedding vector for a single image."""
     try:
-        # Read image
         contents = await file.read()
         image = Image.open(io.BytesIO(contents)).convert("RGB")
-        
-        # Validate image
+
         if image.size[0] < 50 or image.size[1] < 50:
             raise HTTPException(status_code=400, detail="Image too small")
-        
-        # For MVP: Generate random embedding (512 dimensions)
-        # In production, use actual CLIP model:
-        # image_tensor = preprocess(image).unsqueeze(0).to(device)
-        # with torch.no_grad():
-        #     image_features = model.encode_image(image_tensor)
-        #     image_features /= image_features.norm(dim=-1, keepdim=True)
-        #     vector = image_features.cpu().numpy().tolist()[0]
-        
-        # Mock embedding
-        np.random.seed(hash(contents) % (2**32))  # Consistent for same image
-        vector = np.random.randn(512).tolist()
-        confidence = 0.85 + np.random.rand() * 0.10  # 0.85-0.95
-        
+
+        if _clip_model is not None:
+            vector = _embed_image_real(image).tolist()
+        else:
+            vector = _embed_image_mock(image, contents).tolist()
+
+        confidence = 0.85 + np.random.rand() * 0.10
+
         return {
             "vector": vector,
             "confidence": float(confidence),
             "dimensions": len(vector),
-            "model": "clip-vit-l-14"
+            "model": _model_name,
         }
-    
+
+    except HTTPException:
+        raise
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"Embedding generation failed: {str(e)}")
 
+
+@app.post("/embed-text")
+async def generate_text_embedding(text: str = Query(..., min_length=1, max_length=500)):
+    """Generate a CLIP text embedding for semantic search against image vectors."""
+    try:
+        if _clip_model is not None:
+            vector = _embed_text_real(text).tolist()
+        else:
+            vector = _embed_text_mock(text).tolist()
+
+        return {
+            "vector": vector,
+            "dimensions": len(vector),
+            "model": _model_name,
+            "text": text,
+        }
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"Text embedding failed: {str(e)}")
+
+
 @app.post("/batch-embed")
 async def batch_generate_embeddings(files: List[UploadFile] = File(...)):
-    """
-    Generate embeddings for multiple images
-    
-    Returns list of embeddings
-    """
+    """Generate embeddings for multiple images (max 10)."""
     if len(files) > 10:
         raise HTTPException(status_code=400, detail="Maximum 10 images per batch")
-    
+
     results = []
-    
+
     for file in files:
         try:
             contents = await file.read()
             image = Image.open(io.BytesIO(contents)).convert("RGB")
-            
-            # Mock embedding
-            np.random.seed(hash(contents) % (2**32))
-            vector = np.random.randn(512).tolist()
+
+            if _clip_model is not None:
+                vector = _embed_image_real(image).tolist()
+            else:
+                vector = _embed_image_mock(image, contents).tolist()
+
             confidence = 0.85 + np.random.rand() * 0.10
-            
+
             results.append({
                 "filename": file.filename,
                 "vector": vector,
                 "confidence": float(confidence),
                 "dimensions": len(vector),
-                "success": True
+                "success": True,
             })
         except Exception as e:
             results.append({
                 "filename": file.filename,
                 "success": False,
-                "error": str(e)
+                "error": str(e),
             })
-    
+
     return {"results": results}
+
 
 @app.post("/compare")
 async def compare_images(
     image1: UploadFile = File(...),
-    image2: UploadFile = File(...)
+    image2: UploadFile = File(...),
 ):
-    """
-    Compare similarity between two images
-    
-    Returns cosine similarity score
-    """
+    """Compare similarity between two images using cosine similarity."""
     try:
-        # Generate embeddings for both images
         contents1 = await image1.read()
         contents2 = await image2.read()
-        
+
         img1 = Image.open(io.BytesIO(contents1)).convert("RGB")
         img2 = Image.open(io.BytesIO(contents2)).convert("RGB")
-        
-        # Mock embeddings
-        np.random.seed(hash(contents1) % (2**32))
-        vec1 = np.random.randn(512)
-        
-        np.random.seed(hash(contents2) % (2**32))
-        vec2 = np.random.randn(512)
-        
-        # Calculate cosine similarity
+
+        if _clip_model is not None:
+            vec1 = _embed_image_real(img1)
+            vec2 = _embed_image_real(img2)
+        else:
+            vec1 = _embed_image_mock(img1, contents1)
+            vec2 = _embed_image_mock(img2, contents2)
+
         similarity = float(np.dot(vec1, vec2) / (np.linalg.norm(vec1) * np.linalg.norm(vec2)))
-        
+
         return {
             "similarity": similarity,
             "image1": image1.filename,
-            "image2": image2.filename
+            "image2": image2.filename,
+            "model": _model_name,
         }
-    
+
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"Comparison failed: {str(e)}")
+
+
+@app.post("/hybrid-search")
+async def hybrid_search(
+    file: Optional[UploadFile] = File(None),
+    text: Optional[str] = Query(None),
+    image_weight: float = Query(0.6, ge=0.0, le=1.0),
+):
+    """
+    Hybrid search: combine image embedding + text embedding.
+
+    Returns a combined query vector for cosine similarity search.
+    - image only  → pure visual search
+    - text only   → pure semantic text search
+    - both        → weighted combination (image_weight for image, 1-image_weight for text)
+    """
+    image_vec = None
+    text_vec = None
+
+    if file:
+        contents = await file.read()
+        image = Image.open(io.BytesIO(contents)).convert("RGB")
+        if _clip_model is not None:
+            image_vec = _embed_image_real(image)
+        else:
+            image_vec = _embed_image_mock(image, contents)
+
+    if text:
+        if _clip_model is not None:
+            text_vec = _embed_text_real(text)
+        else:
+            text_vec = _embed_text_mock(text)
+
+    if image_vec is None and text_vec is None:
+        raise HTTPException(status_code=400, detail="Provide at least an image file or text query")
+
+    # Combine vectors
+    if image_vec is not None and text_vec is not None:
+        combined = image_weight * image_vec + (1 - image_weight) * text_vec
+        combined = combined / np.linalg.norm(combined)
+        mode = "hybrid"
+    elif image_vec is not None:
+        combined = image_vec
+        mode = "visual"
+    else:
+        combined = text_vec
+        mode = "semantic"
+
+    return {
+        "vector": combined.tolist(),
+        "dimensions": len(combined),
+        "mode": mode,
+        "image_weight": image_weight if mode == "hybrid" else None,
+        "model": _model_name,
+    }
+
+
+# ── Entry point ────────────────────────────────────────────────────────────────
 
 if __name__ == "__main__":
     uvicorn.run(
         "main:app",
         host="0.0.0.0",
-        port=8000,
+        port=int(os.getenv("ML_PORT", "8000")),
         reload=True,
-        log_level="info"
+        log_level="info",
     )

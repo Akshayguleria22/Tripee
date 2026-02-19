@@ -182,9 +182,139 @@ Respond ONLY with valid JSON (no markdown, no code fences):
 	}
 }
 
+/**
+ * AI fallback — generate place descriptions when no data comes back
+ * from Mongo, Redis, or external APIs.
+ *
+ * @param {{ query: string, city?: string, country?: string, limit?: number }} params
+ * @returns {Promise<Object[]>}  array of place-like objects
+ */
+async function generateAIPlaces({ query, city, country, limit = 6 }) {
+	const systemPrompt = `You are Tripee AI, a cultural travel data assistant. When asked, you generate realistic, factually grounded information about real tourist attractions. Always respond with valid JSON arrays.`;
+
+	const locationHint = [city, country].filter(Boolean).join(', ') || query;
+	const userPrompt = `List ${limit} real, well-known cultural/tourist places related to "${query}" in or near ${locationHint}.
+
+For each place, provide factually accurate details. Do NOT invent fictional places.
+
+Respond ONLY with valid JSON (no markdown, no code fences):
+[
+  {
+    "name": "Place name",
+    "type": "museum|monument|historical_site|landmark|gallery|other",
+    "description": "2-3 sentence factual description",
+    "city": "City name",
+    "country": "Country name",
+    "tags": ["tag1", "tag2"],
+    "popularityScore": 50,
+    "source": "ai"
+  }
+]`;
+
+	try {
+		const reply = await chatCompletion(
+			[
+				{ role: 'system', content: systemPrompt },
+				{ role: 'user', content: userPrompt },
+			],
+			{ temperature: 0.4, maxTokens: 2048 },
+		);
+		const cleaned = reply.replace(/```json?\s*/gi, '').replace(/```\s*/g, '').trim();
+		const parsed = JSON.parse(cleaned);
+		return Array.isArray(parsed) ? parsed.slice(0, limit) : [];
+	} catch {
+		return [];
+	}
+}
+
+/**
+ * AI fallback — generate artifact descriptions when DB + Met API return empty.
+ *
+ * @param {{ query: string, category?: string, limit?: number }} params
+ * @returns {Promise<Object[]>}  array of artifact-like objects
+ */
+async function generateAIArtifacts({ query, category, limit = 6 }) {
+	const systemPrompt = `You are Tripee AI, a cultural art & artifact data assistant. When asked, you generate factually grounded descriptions of real-world artifacts found in major museums. Always respond with valid JSON arrays.`;
+
+	const userPrompt = `List ${limit} real, famous artifacts or artworks related to "${query}"${category ? ` in the category "${category}"` : ''}.
+
+These must be real objects in real museums. Do NOT invent fictional artifacts.
+
+Respond ONLY with valid JSON (no markdown, no code fences):
+[
+  {
+    "title": "Artifact title",
+    "description": "2-3 sentence factual description",
+    "category": "sculpture|painting|artifact|manuscript|textile|ceramic|jewelry|weapon|tool|other",
+    "originCountry": "Country of origin",
+    "era": "Historical period",
+    "medium": "Material / medium",
+    "tags": ["tag1", "tag2"],
+    "source": "ai"
+  }
+]`;
+
+	try {
+		const reply = await chatCompletion(
+			[
+				{ role: 'system', content: systemPrompt },
+				{ role: 'user', content: userPrompt },
+			],
+			{ temperature: 0.4, maxTokens: 2048 },
+		);
+		const cleaned = reply.replace(/```json?\s*/gi, '').replace(/```\s*/g, '').trim();
+		const parsed = JSON.parse(cleaned);
+		return Array.isArray(parsed) ? parsed.slice(0, limit) : [];
+	} catch {
+		return [];
+	}
+}
+
+/**
+ * AI-powered nearby recommendations (hotels, restaurants, etc.)
+ *
+ * @param {{ destination: string, lat?: number, lon?: number, types?: string[] }} params
+ * @returns {Promise<Object>}
+ */
+async function generateNearbyRecommendations({ destination, lat, lon, types = ['hotel', 'restaurant'] }) {
+	const systemPrompt = `You are Tripee AI. You recommend real, well-known hotels and restaurants near tourist destinations. Always respond with valid JSON.`;
+
+	const coordHint = lat && lon ? ` (near ${lat.toFixed(4)}, ${lon.toFixed(4)})` : '';
+	const userPrompt = `Recommend real ${types.join(' and ')} options near ${destination}${coordHint}.
+
+Give 4 recommendations per category. These must be real establishments.
+
+Respond ONLY with valid JSON (no markdown, no code fences):
+{
+  "hotels": [
+    { "name": "Hotel name", "description": "1 sentence", "priceRange": "$$", "rating": 4.2, "tags": ["luxury", "central"] }
+  ],
+  "restaurants": [
+    { "name": "Restaurant name", "description": "1 sentence", "cuisine": "Italian", "priceRange": "$", "rating": 4.5, "tags": ["local", "vegetarian-friendly"] }
+  ]
+}`;
+
+	try {
+		const reply = await chatCompletion(
+			[
+				{ role: 'system', content: systemPrompt },
+				{ role: 'user', content: userPrompt },
+			],
+			{ temperature: 0.5, maxTokens: 2048 },
+		);
+		const cleaned = reply.replace(/```json?\s*/gi, '').replace(/```\s*/g, '').trim();
+		return JSON.parse(cleaned);
+	} catch {
+		return { hotels: [], restaurants: [] };
+	}
+}
+
 module.exports = {
 	chatCompletion,
 	generateTripItinerary,
 	getCulturalContext,
 	getTripSuggestions,
+	generateAIPlaces,
+	generateAIArtifacts,
+	generateNearbyRecommendations,
 };

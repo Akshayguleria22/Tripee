@@ -14,6 +14,48 @@ import PageTransition from '../components/layout/PageTransition';
 
 const { Title, Text, Paragraph } = Typography;
 
+const weatherIconUrl = (value) => {
+  if (!value) return null;
+  if (String(value).startsWith('http')) return value;
+  return `https://openweathermap.org/img/wn/${value}@2x.png`;
+};
+
+const safeRound = (value, fallback = 0) => {
+  const parsed = Number(value);
+  return Number.isFinite(parsed) ? Math.round(parsed) : fallback;
+};
+
+const formatDimensions = (dimensions) => {
+  if (!dimensions) return null;
+  if (typeof dimensions === 'string') return dimensions;
+
+  const { height, width, depth, unit = 'cm' } = dimensions;
+  const h = Number(height);
+  const w = Number(width);
+  const d = Number(depth);
+
+  const hasH = Number.isFinite(h) && h > 0;
+  const hasW = Number.isFinite(w) && w > 0;
+  const hasD = Number.isFinite(d) && d > 0;
+
+  if (hasH && hasW && hasD) return `${h} × ${w} × ${d} ${unit}`;
+  if (hasH && hasW) return `${h} × ${w} ${unit}`;
+  if (hasH) return `${h} ${unit}`;
+  if (hasW) return `${w} ${unit}`;
+  if (hasD) return `${d} ${unit}`;
+
+  return null;
+};
+
+const safeArtifactImage = (...sources) => sources.find((source) => typeof source === 'string' && source.trim()) || null;
+
+const onImageError = (event) => {
+  event.currentTarget.onerror = null;
+  event.currentTarget.style.display = 'none';
+  const placeholder = event.currentTarget.parentElement?.querySelector('.detail-placeholder');
+  if (placeholder) placeholder.style.display = 'flex';
+};
+
 const ArtifactDetail = () => {
   const { id } = useParams();
   const navigate = useNavigate();
@@ -132,17 +174,25 @@ const ArtifactDetail = () => {
   const heroImage = artifact.imageUrl
     || artifact.images?.[0]?.url
     || artifact.images?.[0]?.thumbnailUrl
-    || 'https://images.unsplash.com/photo-1518998053901-5348d3961a04?w=800&q=80';
+    || null;
 
   return (
     <PageTransition>
       {/* Hero image */}
       <section className="relative -mt-20 h-80 sm:h-96 overflow-hidden">
-        <img
-          src={heroImage}
-          alt={artifact.title}
-          className="absolute inset-0 w-full h-full object-cover"
-        />
+        {heroImage ? (
+          <img
+            src={heroImage}
+            onError={onImageError}
+            alt={artifact.title}
+            className="absolute inset-0 w-full h-full object-cover"
+          />
+        ) : null}
+        <div className={`detail-placeholder absolute inset-0 bg-gradient-to-br from-[var(--primary)]/30 via-[var(--surface)] to-[var(--accent)]/20 ${heroImage ? 'hidden' : 'flex'} items-center justify-center`}>
+          <div className="w-20 h-20 rounded-full bg-[var(--primary)]/10 flex items-center justify-center">
+            <InfoCircleOutlined style={{ fontSize: 32, color: 'var(--primary)' }} />
+          </div>
+        </div>
         <div className="absolute inset-0 bg-gradient-to-t from-[var(--background)] via-[var(--background)]/50 to-transparent" />
         <div className="absolute bottom-0 left-0 right-0 p-6 max-w-5xl mx-auto">
           <Button
@@ -212,10 +262,12 @@ const ArtifactDetail = () => {
             >
               <Title level={4} style={{ color: 'var(--text)' }}>Details</Title>
               <Descriptions
-                column={{ xs: 1, sm: 2 }}
+                column={1}
                 size="small"
-                labelStyle={{ color: 'var(--text-muted)' }}
-                contentStyle={{ color: 'var(--text)' }}
+                styles={{
+                  label: { color: 'var(--text-muted)' },
+                  content: { color: 'var(--text)' },
+                }}
               >
                 {artifact.yearCreated && (
                   <Descriptions.Item label="Year Created">{artifact.yearCreated}</Descriptions.Item>
@@ -227,7 +279,7 @@ const ArtifactDetail = () => {
                   <Descriptions.Item label="Medium">{artifact.medium}</Descriptions.Item>
                 )}
                 {artifact.dimensions && (
-                  <Descriptions.Item label="Dimensions">{artifact.dimensions}</Descriptions.Item>
+                  <Descriptions.Item label="Dimensions">{formatDimensions(artifact.dimensions) || '—'}</Descriptions.Item>
                 )}
                 {artifact.originCountry && (
                   <Descriptions.Item label="Origin">{artifact.originCountry}</Descriptions.Item>
@@ -255,6 +307,7 @@ const ArtifactDetail = () => {
                       <Image
                         key={i}
                         src={img.url || img.thumbnailUrl}
+                        fallback="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='200' height='160' fill='%23334155'%3E%3Crect width='200' height='160' rx='8'/%3E%3Ctext x='50%25' y='50%25' text-anchor='middle' dy='.3em' fill='%2394a3b8' font-size='14'%3ENo image%3C/text%3E%3C/svg%3E"
                         alt={img.caption || artifact.title}
                         className="rounded-lg object-cover"
                         height={160}
@@ -340,24 +393,24 @@ const ArtifactDetail = () => {
                 <div className="flex items-center gap-3">
                   {weather.current.icon && (
                     <img
-                      src={`https://openweathermap.org/img/wn/${weather.current.icon}@2x.png`}
+                      src={weather.current.iconUrl || weatherIconUrl(weather.current.icon)}
                       alt=""
                       className="w-14 h-14"
                     />
                   )}
                   <div>
                     <Text style={{ color: 'var(--text)', fontSize: 24, fontWeight: 700 }}>
-                      {Math.round(weather.current.temp)}°C
+                      {safeRound(weather.current.temp)}°C
                     </Text>
                     <br />
                     <Text style={{ color: 'var(--text-secondary)', fontSize: 13 }}>
-                      {weather.current.description}
+                      {weather.current.description || weather.current.weather?.description || 'Weather update'}
                     </Text>
                   </div>
                 </div>
                 {weather.current.humidity && (
                   <Text style={{ color: 'var(--text-muted)', fontSize: 12, display: 'block', marginTop: 4 }}>
-                    Humidity: {weather.current.humidity}% &nbsp;|&nbsp; Wind: {weather.current.windSpeed} m/s
+                    Humidity: {safeRound(weather.current.humidity)}% &nbsp;|&nbsp; Wind: {Number(weather.current.windSpeed ?? weather.current.wind?.speed ?? 0).toFixed(1)} m/s
                   </Text>
                 )}
               </Card>
@@ -369,7 +422,7 @@ const ArtifactDetail = () => {
               style={{ background: 'var(--card)', borderColor: 'var(--glass-border)' }}
               styles={{ header: { borderColor: 'var(--glass-border)' } }}
             >
-              <Space direction="vertical" className="w-full">
+              <Space orientation="vertical" className="w-full">
                 {artifact.sourceUrl && (
                   <a href={artifact.sourceUrl} target="_blank" rel="noreferrer">
                     <Button block>Wikipedia Article</Button>
@@ -420,11 +473,18 @@ const ArtifactDetail = () => {
                   hoverable
                   onClick={() => navigate(`/explore/${r._id}`)}
                   cover={
-                    <img
-                      alt={r.title}
-                      src={r.imageUrl || r.images?.[0]?.thumbnailUrl || 'https://images.unsplash.com/photo-1518998053901-5348d3961a04?w=300&q=75'}
-                      className="h-36 object-cover"
-                    />
+                    safeArtifactImage(r.imageUrl, r.images?.[0]?.thumbnailUrl, r.images?.[0]?.url) ? (
+                      <img
+                        alt={r.title}
+                        src={safeArtifactImage(r.imageUrl, r.images?.[0]?.thumbnailUrl, r.images?.[0]?.url)}
+                        onError={onImageError}
+                        className="h-36 object-cover"
+                      />
+                    ) : (
+                      <div className="h-36 bg-gradient-to-br from-[var(--primary)]/20 via-[var(--surface)] to-[var(--accent)]/20 flex items-center justify-center">
+                        <span className="text-xs text-[var(--text-muted)] px-3 text-center line-clamp-2">{r.title}</span>
+                      </div>
+                    )
                   }
                   style={{ background: 'var(--card)', borderColor: 'var(--glass-border)' }}
                 >

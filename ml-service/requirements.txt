@@ -4,7 +4,9 @@ python-multipart==0.0.18
 Pillow==11.0.0
 numpy==2.1.3
 
-# For production CLIP model (uncomment when ready):
-# torch==2.5.1
-# torchvision==0.20.1
-# git+https://github.com/openai/CLIP.git
+# CLIP model support — full visual search
+# For CPU-only (smaller download): pip install torch torchvision --index-url https://download.pytorch.org/whl/cpu
+# For GPU (CUDA): pip install torch torchvision
+torch>=2.1.0
+torchvision>=0.16.0
+git+https://github.com/openai/CLIP.git

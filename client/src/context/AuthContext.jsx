@@ -21,6 +21,33 @@ const safeJsonParse = (value) => {
   }
 };
 
+const getDefaultNameFromEmail = (email) => {
+  if (!isUsableStoredValue(email)) return 'User';
+  const localPart = String(email).split('@')[0] || '';
+  const cleaned = localPart.replace(/[._-]+/g, ' ').trim();
+  if (!cleaned) return 'User';
+  return cleaned
+    .split(' ')
+    .filter(Boolean)
+    .map((word) => word.charAt(0).toUpperCase() + word.slice(1))
+    .join(' ');
+};
+
+const normalizeUserData = (rawUser) => {
+  if (!rawUser || typeof rawUser !== 'object') return null;
+
+  const nextEmail = typeof rawUser.email === 'string' ? rawUser.email.trim().toLowerCase() : '';
+  const nextName = typeof rawUser.name === 'string' && rawUser.name.trim()
+    ? rawUser.name.trim()
+    : getDefaultNameFromEmail(nextEmail);
+
+  return {
+    ...rawUser,
+    email: nextEmail || rawUser.email,
+    name: nextName,
+  };
+};
+
 /** Clear every auth-related localStorage key */
 const clearAuthStorage = () => {
   localStorage.removeItem('accessToken');
@@ -41,6 +68,22 @@ export const AuthProvider = ({ children }) => {
   const [loading, setLoading] = useState(true);
   const [isAuthenticated, setIsAuthenticated] = useState(false);
 
+  const refreshUser = useCallback(async () => {
+    try {
+      const response = await authAPI.getMe();
+      const data = handleApiResponse(response);
+      const normalizedUser = normalizeUserData(data?.user || data);
+
+      if (normalizedUser) {
+        localStorage.setItem('user', JSON.stringify(normalizedUser));
+        setUser(normalizedUser);
+        setIsAuthenticated(true);
+      }
+    } catch {
+      // Ignore refresh failures here; existing auth interceptor handles hard auth failures
+    }
+  }, []);
+
   useEffect(() => {
     const token = localStorage.getItem('accessToken');
     const userData = localStorage.getItem('user');
@@ -51,7 +94,7 @@ export const AuthProvider = ({ children }) => {
     if (hasToken && hasUser) {
       const parsedUser = safeJsonParse(userData);
       if (parsedUser && typeof parsedUser === 'object') {
-        setUser(parsedUser);
+        setUser(normalizeUserData(parsedUser));
         setIsAuthenticated(true);
       } else {
         clearAuthStorage();
@@ -63,24 +106,31 @@ export const AuthProvider = ({ children }) => {
     setLoading(false);
   }, []);
 
+  useEffect(() => {
+    if (!loading && isAuthenticated) {
+      refreshUser();
+    }
+  }, [loading, isAuthenticated, refreshUser]);
+
   const login = useCallback(async (email, password) => {
     try {
       const response = await authAPI.login({ email, password });
       const data = handleApiResponse(response);
       const { user: userData, tokens } = data;
+      const normalizedUser = normalizeUserData(userData);
 
-      if (!userData || !tokens?.accessToken) {
+      if (!normalizedUser || !tokens?.accessToken) {
         throw new Error('Invalid login response');
       }
 
       localStorage.setItem('accessToken', tokens.accessToken);
       if (tokens.refreshToken) localStorage.setItem('refreshToken', tokens.refreshToken);
-      localStorage.setItem('user', JSON.stringify(userData));
+      localStorage.setItem('user', JSON.stringify(normalizedUser));
 
-      setUser(userData);
+      setUser(normalizedUser);
       setIsAuthenticated(true);
 
-      toast.success(`Welcome back, ${userData.name || 'User'}!`);
+      toast.success(`Welcome back, ${normalizedUser.name || 'User'}!`);
       return { success: true };
     } catch (error) {
       const message = extractErrorMessage(error);
@@ -94,19 +144,20 @@ export const AuthProvider = ({ children }) => {
       const response = await authAPI.register({ name, email, password });
       const data = handleApiResponse(response);
       const { user: userData, tokens } = data;
+      const normalizedUser = normalizeUserData(userData);
 
-      if (!userData || !tokens?.accessToken) {
+      if (!normalizedUser || !tokens?.accessToken) {
         throw new Error('Invalid registration response');
       }
 
       localStorage.setItem('accessToken', tokens.accessToken);
       if (tokens.refreshToken) localStorage.setItem('refreshToken', tokens.refreshToken);
-      localStorage.setItem('user', JSON.stringify(userData));
+      localStorage.setItem('user', JSON.stringify(normalizedUser));
 
-      setUser(userData);
+      setUser(normalizedUser);
       setIsAuthenticated(true);
 
-      toast.success(`Welcome to Tripee, ${userData.name || 'User'}!`);
+      toast.success(`Welcome to Tripee, ${normalizedUser.name || 'User'}!`);
       return { success: true };
     } catch (error) {
       const message = extractErrorMessage(error);
@@ -133,7 +184,7 @@ export const AuthProvider = ({ children }) => {
 
   const updateUser = useCallback((updatedData) => {
     setUser((prev) => {
-      const updatedUser = { ...prev, ...updatedData };
+      const updatedUser = normalizeUserData({ ...prev, ...updatedData });
       localStorage.setItem('user', JSON.stringify(updatedUser));
       return updatedUser;
     });
@@ -147,6 +198,7 @@ export const AuthProvider = ({ children }) => {
     register,
     logout,
     updateUser,
+    refreshUser,
   };
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;

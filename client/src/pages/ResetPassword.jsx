@@ -1,7 +1,7 @@
 import { useState, useEffect } from 'react';
 import { Link, useSearchParams, useNavigate } from 'react-router-dom';
 import { motion } from 'framer-motion';
-import { Lock, Eye, EyeOff, Mountain, CheckCircle } from 'lucide-react';
+import { Lock, Eye, EyeOff, Compass, CheckCircle } from 'lucide-react';
 import { fadeUp, scaleIn } from '../utils/motion';
 import { authAPI } from '../services/api';
 import { handleApiResponse, extractErrorMessage } from '../utils/apiHelpers';
@@ -77,7 +77,7 @@ const ResetPassword = () => {
               {...scaleIn}
               className="w-16 h-16 mx-auto mb-4 rounded-2xl bg-gradient-to-br from-[var(--primary)] to-[var(--accent)] flex items-center justify-center text-white"
             >
-              {success ? <CheckCircle size={32} /> : <Mountain size={32} />}
+              {success ? <CheckCircle size={32} /> : <Compass size={32} />}
             </motion.div>
             <h1 className="text-2xl font-bold bg-gradient-to-r from-[var(--primary)] to-[var(--accent)] bg-clip-text text-transparent">
               {success ? 'Password Reset' : 'Set New Password'}

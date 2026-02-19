@@ -4,6 +4,7 @@ import { AnimatePresence } from 'framer-motion';
 import { ConfigProvider, theme as antTheme } from 'antd';
 import { useAuth } from './context/AuthContext';
 import { useTheme } from './context/ThemeContext';
+import { TripContextProvider } from './context/TripContext';
 import ErrorBoundary from './components/ErrorBoundary';
 import Navbar from './components/Navbar';
 
@@ -23,6 +24,7 @@ const Profile        = lazy(() => import('./pages/Profile'));
 const Settings       = lazy(() => import('./pages/Settings'));
 const ArtifactDetail = lazy(() => import('./pages/ArtifactDetail'));
 const PlaceDetail    = lazy(() => import('./pages/PlaceDetail'));
+const AuthCallback = lazy(() => import('./pages/AuthCallback'));
 
 /* ── route-level spinner (shown while chunk loads) ────── */
 const RouteSpinner = () => (
@@ -51,25 +53,36 @@ function App() {
   const { theme: currentTheme } = useTheme();
   const isDark = currentTheme !== 'light';
 
+  // Per-theme Ant Design color tokens
+  const themeTokens = {
+    dark: { colorPrimary: '#6366f1', colorBgContainer: 'rgba(19,26,46,0.75)', colorBgElevated: '#131a2e', colorBorder: 'rgba(255,255,255,0.10)' },
+    light: { colorPrimary: '#6366f1', colorBgContainer: 'rgba(255,255,255,0.80)', colorBgElevated: '#ffffff', colorBorder: 'rgba(0,0,0,0.06)' },
+    beach: { colorPrimary: '#0ea5e9', colorBgContainer: 'rgba(12,74,110,0.70)', colorBgElevated: '#0c4a6e', colorBorder: 'rgba(255,255,255,0.12)' },
+    cartoon: { colorPrimary: '#f43f5e', colorBgContainer: 'rgba(37,26,74,0.75)', colorBgElevated: '#251a4a', colorBorder: 'rgba(255,255,255,0.12)' },
+  };
+
+  const tokens = themeTokens[currentTheme] || themeTokens.dark;
+
   return (
     <ConfigProvider
       theme={{
         algorithm: isDark ? antTheme.darkAlgorithm : antTheme.defaultAlgorithm,
         token: {
-          colorPrimary: '#6366f1',
+          colorPrimary: tokens.colorPrimary,
           borderRadius: 12,
           fontFamily: "'Poppins', sans-serif",
-          colorBgContainer: isDark ? 'rgba(30,41,59,0.65)' : 'rgba(255,255,255,0.7)',
-          colorBgElevated: isDark ? '#1e293b' : '#ffffff',
-          colorBorder: isDark ? 'rgba(255,255,255,0.12)' : 'rgba(0,0,0,0.08)',
+          colorBgContainer: tokens.colorBgContainer,
+          colorBgElevated: tokens.colorBgElevated,
+          colorBorder: tokens.colorBorder,
         },
         components: {
           Card: { actionsBg: 'transparent' },
-          Modal: { contentBg: isDark ? '#1e293b' : '#ffffff' },
+          Modal: { contentBg: tokens.colorBgElevated },
         },
       }}
     >
     <ErrorBoundary>
+        <TripContextProvider>
       <div className="min-h-screen bg-[var(--background)] text-[var(--text)] transition-colors duration-300">
         <Navbar />
         <main className="pt-16">
@@ -83,9 +96,10 @@ function App() {
                 <Route path="/register" element={<PublicOnlyRoute><Register /></PublicOnlyRoute>} />
                 <Route path="/forgot-password" element={<ForgotPassword />} />
                 <Route path="/reset-password" element={<ResetPassword />} />
+                    <Route path="/auth/callback" element={<AuthCallback />} />
                 <Route path="/explore" element={<Explore />} />
                 <Route path="/explore/:id" element={<ArtifactDetail />} />
-                <Route path="/places" element={<ProtectedRoute><Places /></ProtectedRoute>} />
+                    <Route path="/places" element={<Places />} />
                 <Route path="/places/:id" element={<PlaceDetail />} />
                 <Route path="/visual-search" element={<ProtectedRoute><VisualSearch /></ProtectedRoute>} />
                 <Route path="/my-trips" element={<ProtectedRoute><MyTrips /></ProtectedRoute>} />
@@ -98,6 +112,7 @@ function App() {
           </Suspense>
         </main>
       </div>
+        </TripContextProvider>
     </ErrorBoundary>
     </ConfigProvider>
   );

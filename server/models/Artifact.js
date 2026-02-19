@@ -62,8 +62,11 @@ const artifactSchema = new mongoose.Schema(
 			city: String,
 			country: String,
 			location: {
-				type: { type: String, enum: ['Point'], default: 'Point' },
-				coordinates: [Number], // [longitude, latitude]
+				type: { type: String, enum: ['Point'] },
+				coordinates: {
+					type: [Number], // [longitude, latitude]
+					default: undefined,
+				},
 			},
 			placeId: { type: mongoose.Schema.Types.ObjectId, ref: 'Place' },
 		},
@@ -120,6 +123,21 @@ const artifactSchema = new mongoose.Schema(
 			type: Number,
 			default: 0,
 		},
+		source: {
+			type: String,
+			enum: ['seed', 'met', 'wikidata', 'admin', 'user'],
+			default: 'seed',
+		},
+		metObjectId: {
+			type: Number,
+			index: true,
+			sparse: true,
+		},
+		culture: {
+			type: String,
+			trim: true,
+		},
+		embedding: [Number],
 	},
 	{
 		timestamps: true,

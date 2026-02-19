@@ -3,8 +3,57 @@ const Trip = require('../models/Trip');
 const { asyncHandler, AppError } = require('../middleware/errorHandler');
 const { authenticate } = require('../middleware/auth');
 const { validations, validate } = require('../middleware/validation');
+const { preloadTripDestination } = require('../services/tripPreloadService');
 
 const router = express.Router();
+
+/**
+ * @route   GET /api/v1/trips/context
+ * @desc    Get active/upcoming trip context for the current user
+ * @access  Private
+ */
+router.get('/context', authenticate, asyncHandler(async (req, res) => {
+	const now = new Date();
+
+	// 1. Find ongoing trip first
+	let trip = await Trip.findOne({
+		user: req.user._id,
+		status: 'ongoing',
+	}).lean();
+
+	// 2. If none ongoing, find the nearest upcoming trip
+	if (!trip) {
+		trip = await Trip.findOne({
+			user: req.user._id,
+			status: { $in: ['upcoming', 'planning'] },
+			startDate: { $gte: now },
+		})
+			.sort({ startDate: 1 })
+			.lean();
+	}
+
+	if (!trip) {
+		return res.json({ success: true, data: null });
+	}
+
+	if (trip.destination?.city || trip.destination?.country || trip.destination?.coordinates?.coordinates?.length === 2) {
+		preloadTripDestination(trip.destination).catch((error) => {
+			console.warn('[Trips/context] preload failed:', error.message);
+		});
+	}
+
+	res.json({
+		success: true,
+		data: {
+			tripId: trip._id,
+			title: trip.title,
+			destination: trip.destination,
+			startDate: trip.startDate,
+			endDate: trip.endDate,
+			status: trip.status,
+		},
+	});
+}));
 
 /**
  * @route   GET /api/v1/trips
@@ -54,6 +103,12 @@ router.post('/', authenticate, validations.createTrip, validate, asyncHandler(as
 	};
 
 	const trip = await Trip.create(tripData);
+
+	if (trip.destination?.city || trip.destination?.country || trip.destination?.coordinates?.coordinates?.length === 2) {
+		preloadTripDestination(trip.destination).catch((error) => {
+			console.warn('[Trips/create] preload failed:', error.message);
+		});
+	}
 
 	res.status(201).json({
 		success: true,
@@ -122,6 +177,12 @@ router.put('/:id', authenticate, validations.objectId, validate, asyncHandler(as
 	});
 
 	await trip.save();
+
+	if (trip.destination?.city || trip.destination?.country || trip.destination?.coordinates?.coordinates?.length === 2) {
+		preloadTripDestination(trip.destination).catch((error) => {
+			console.warn('[Trips/update] preload failed:', error.message);
+		});
+	}
 
 	res.json({
 		success: true,
@@ -267,6 +328,12 @@ router.patch('/:id/status', authenticate, asyncHandler(async (req, res) => {
 
 	trip.status = status;
 	await trip.save();
+
+	if (trip.destination?.city || trip.destination?.country || trip.destination?.coordinates?.coordinates?.length === 2) {
+		preloadTripDestination(trip.destination).catch((error) => {
+			console.warn('[Trips/status] preload failed:', error.message);
+		});
+	}
 
 	res.json({ success: true, data: trip });
 }));
