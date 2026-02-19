@@ -11,6 +11,22 @@ const { enrichImages } = require('../services/imageEnrichmentService');
 const router = express.Router();
 
 const escapeRegex = (value = '') => value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+const DISALLOWED_IMAGE_HOSTS = new Set(['images.mapillary.com']);
+const normalizeImageUrl = (value) => {
+	if (!value || typeof value !== 'string') return null;
+	let candidate = value.trim();
+	if (!candidate) return null;
+	if (candidate.startsWith('//')) candidate = `https:${candidate}`;
+	if (!/^https?:\/\//i.test(candidate)) return null;
+
+	try {
+		const parsed = new URL(candidate);
+		if (DISALLOWED_IMAGE_HOSTS.has(parsed.hostname)) return null;
+		return parsed.href;
+	} catch {
+		return null;
+	}
+};
 
 const isRichPlace = (place, strictPremium = false) => {
 	if (!place) return false;
@@ -186,7 +202,7 @@ router.get('/', optionalAuth, asyncHandler(async (req, res) => {
 	}
 
 	// Use response cache for non-search default listing (avoids repeated heavy scans)
-	const listCacheKey = !search ? `places:list:p${parsedPage}:l${parsedLimit}:t${type||'all'}` : null;
+	const listCacheKey = !search ? `places:v2:list:p${parsedPage}:l${parsedLimit}:t${type || 'all'}` : null;
 	if (listCacheKey) {
 		const cachedList = await getCache(listCacheKey);
 		if (cachedList) {
@@ -210,6 +226,7 @@ router.get('/', optionalAuth, asyncHandler(async (req, res) => {
 			const first = p.images[0];
 			p.imageUrl = typeof first === 'string' ? first : (first?.url || first?.thumbnailUrl || null);
 		}
+		p.imageUrl = normalizeImageUrl(p.imageUrl);
 	}
 	const needEnrich = places.filter(p => !p.imageUrl);
 	if (needEnrich.length > 0) {
@@ -298,6 +315,18 @@ router.get('/nearby', asyncHandler(async (req, res) => {
 		}
 	}
 
+	for (const p of places) {
+		if (!p.imageUrl && Array.isArray(p.images) && p.images.length > 0) {
+			const first = p.images[0];
+			p.imageUrl = typeof first === 'string' ? first : (first?.url || first?.thumbnailUrl || null);
+		}
+		p.imageUrl = normalizeImageUrl(p.imageUrl);
+	}
+	const needEnrichNearby = places.filter((p) => !p.imageUrl);
+	if (needEnrichNearby.length > 0) {
+		try { await enrichImages(needEnrichNearby, 'place'); } catch { }
+	}
+
 	res.json({
 		success: true,
 		data: places,
@@ -313,7 +342,7 @@ router.get('/trending', asyncHandler(async (req, res) => {
 	const { limit = 20, city, search } = req.query;
 	const filterTerm = (city || search || '').trim();
 
-	const cacheKey = `places:trending:${limit}:${filterTerm.toLowerCase()}`;
+	const cacheKey = `places:v2:trending:${limit}:${filterTerm.toLowerCase()}`;
 	const cached = await getCache(cacheKey);
 	if (cached) {
 		return res.json({ success: true, data: { places: cached, city: filterTerm || null } });
@@ -344,6 +373,7 @@ router.get('/trending', asyncHandler(async (req, res) => {
 			const first = p.images[0];
 			p.imageUrl = typeof first === 'string' ? first : (first?.url || first?.thumbnailUrl || null);
 		}
+		p.imageUrl = normalizeImageUrl(p.imageUrl);
 	}
 	const needEnrich = rankedPlaces.filter(p => !p.imageUrl);
 	if (needEnrich.length > 0) {
@@ -356,6 +386,38 @@ router.get('/trending', asyncHandler(async (req, res) => {
 		success: true,
 		data: { places: rankedPlaces, city: filterTerm || null },
 	});
+}));
+
+/**
+ * @route   GET /api/v1/places/public-stats
+ * @desc    Get public statistics for landing page (cached 10 min)
+ * @access  Public
+ */
+router.get('/public-stats', asyncHandler(async (req, res) => {
+	const cacheKey = 'public-stats';
+	const cached = await getCache(cacheKey);
+	if (cached) return res.json({ success: true, data: cached });
+
+	const Artifact = require('../models/Artifact');
+	const User = require('../models/User');
+
+	const [placesCount, artifactsCount, usersCount, countriesAgg] = await Promise.all([
+		Place.countDocuments({ status: 'active' }),
+		Artifact.countDocuments({ status: 'published' }),
+		User.countDocuments({ isActive: true }),
+		Place.distinct('country', { status: 'active', country: { $ne: null, $ne: '' } }),
+	]);
+
+	const stats = {
+		places: placesCount,
+		artifacts: artifactsCount,
+		users: usersCount,
+		countries: countriesAgg.length,
+	};
+
+	await setCache(cacheKey, stats, 600); // 10 min
+
+	res.json({ success: true, data: stats });
 }));
 
 /**
@@ -380,6 +442,7 @@ router.get('/:id', validations.objectId, validate, asyncHandler(async (req, res)
 			place.imageUrl = firstImage?.url || firstImage?.thumbnailUrl || place.imageUrl;
 		}
 	}
+	place.imageUrl = normalizeImageUrl(place.imageUrl);
 
 	const [enrichedPlace] = await enrichImages([place], 'place');
 
@@ -426,38 +489,6 @@ router.put('/:id', authenticate, isAdmin, validations.objectId, validate, asyncH
 		success: true,
 		data: place,
 	});
-}));
-
-/**
- * @route   GET /api/v1/places/public-stats
- * @desc    Get public statistics for landing page (cached 10 min)
- * @access  Public
- */
-router.get('/public-stats', asyncHandler(async (req, res) => {
-	const cacheKey = 'public-stats';
-	const cached = await getCache(cacheKey);
-	if (cached) return res.json({ success: true, data: cached });
-
-	const Artifact = require('../models/Artifact');
-	const User = require('../models/User');
-
-	const [placesCount, artifactsCount, usersCount, countriesAgg] = await Promise.all([
-		Place.countDocuments({ status: 'active' }),
-		Artifact.countDocuments({ status: 'published' }),
-		User.countDocuments({ isActive: true }),
-		Place.distinct('country', { status: 'active', country: { $ne: null, $ne: '' } }),
-	]);
-
-	const stats = {
-		places: placesCount,
-		artifacts: artifactsCount,
-		users: usersCount,
-		countries: countriesAgg.length,
-	};
-
-	await setCache(cacheKey, stats, 600); // 10 min
-
-	res.json({ success: true, data: stats });
 }));
 
 /**

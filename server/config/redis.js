@@ -4,16 +4,10 @@ let redisClient = null;
 
 const connectRedis = () => {
 	try {
-		const redisURL = process.env.REDIS_URL || 'redis://localhost:6379';
+		const redisURL = process.env.REDIS_URL;
 		
-		// Make Redis optional for development
-		if (process.env.NODE_ENV !== 'production' && redisURL === 'redis://localhost:6379') {
-			console.log('⚠️  Redis not configured - Running in development mode without Redis');
-			console.log('ℹ️  Background job processing will be disabled');
-			console.log('💡 To enable Redis:');
-			console.log('   - Option 1: Run "docker-compose up -d redis"');
-			console.log('   - Option 2: Install Redis locally');
-			console.log('   - Option 3: Use a cloud Redis service\n');
+		if (!redisURL) {
+			console.log('⚠️  REDIS_URL not configured - running without Redis cache/queues');
 			redisClient = null;
 			return null;
 		}

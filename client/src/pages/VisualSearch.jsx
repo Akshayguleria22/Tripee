@@ -11,6 +11,24 @@ import { fadeUpInView, cardHoverLift } from '../utils/motion';
 const MAX_FILE_SIZE = 10 * 1024 * 1024; // 10 MB
 const ACCEPTED_TYPES = ['image/jpeg', 'image/png', 'image/webp'];
 
+const resolveArtifactImage = (artifact) => {
+  const candidates = [
+    artifact?.imageUrl,
+    artifact?.images?.[0]?.thumbnailUrl,
+    artifact?.images?.[0]?.url,
+  ];
+
+  for (const candidate of candidates) {
+    if (typeof candidate !== 'string') continue;
+    let value = candidate.trim();
+    if (!value) continue;
+    if (value.startsWith('//')) value = `https:${value}`;
+    if (/^https?:\/\//i.test(value)) return value;
+  }
+
+  return null;
+};
+
 const confidenceColor = (pct) => {
   if (pct >= 80) return 'text-emerald-400 bg-emerald-400/20';
   if (pct >= 50) return 'text-amber-400 bg-amber-400/20';
@@ -36,6 +54,7 @@ const VisualSearch = () => {
   const [dragOver, setDragOver] = useState(false);
   const [error, setError] = useState(null);
   const [factIdx, setFactIdx] = useState(0);
+  const [fallbackNote, setFallbackNote] = useState(null);
 
   // Rotate fun facts
   useEffect(() => {
@@ -67,6 +86,7 @@ const VisualSearch = () => {
     setSearched(false);
     setResults([]);
     setError(null);
+    setFallbackNote(null);
   }, []);
 
   const handleDrop = (e) => {
@@ -82,11 +102,13 @@ const VisualSearch = () => {
       setLoading(true);
       setResults([]);
       setError(null);
+      setFallbackNote(null);
       const fd = new FormData();
       fd.append('image', file);
       const r = await imageAPI.search(fd);
       const data = handleApiResponse(r);
       setResults(data?.results || []);
+      setFallbackNote(typeof data?.note === 'string' ? data.note : null);
       setSearched(true);
       if ((data?.results || []).length === 0) {
         toast('No matching artifacts found', { icon: '🔍' });
@@ -96,6 +118,7 @@ const VisualSearch = () => {
         ? 'Visual search service is currently unavailable. Please try again later.'
         : 'Visual search failed';
       setError(msg);
+      setFallbackNote(null);
       toastError(err, msg);
       setSearched(true);
     } finally { setLoading(false); }
@@ -269,12 +292,20 @@ const VisualSearch = () => {
                     {results.length} match{results.length !== 1 ? 'es' : ''} found
                   </p>
                 </div>
+                {fallbackNote && (
+                  <div className="mb-4 px-3 py-2 rounded-xl border border-sky-500/30 bg-sky-500/10 text-xs text-sky-200">
+                    {fallbackNote}
+                  </div>
+                )}
                 <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-6">
                   <AnimatePresence>
                     {results.map((r, i) => {
                       const a = r.artifact;
                       if (!a) return null;
-                      const pct = typeof r.similarity === 'number' ? (r.similarity * 100) : null;
+                      const image = resolveArtifactImage(a);
+                      const pct = !r.fallback && typeof r.similarity === 'number' && Number.isFinite(r.similarity) && r.similarity > 0
+                        ? Math.min(100, Math.max(0, r.similarity * 100))
+                        : null;
                       return (
                         <motion.div
                           key={a._id}
@@ -286,7 +317,7 @@ const VisualSearch = () => {
                         >
                           <DestinationCard
                             id={a._id}
-                            image={a.images?.[0]?.thumbnailUrl || a.images?.[0]?.url}
+                            image={image}
                             title={a.title}
                             location={a.place?.name || a.originCountry || 'Unknown'}
                             rating={a.averageRating}
@@ -299,6 +330,11 @@ const VisualSearch = () => {
                               className={`absolute top-3 right-3 z-10 text-xs font-mono font-bold px-2.5 py-1 rounded-full backdrop-blur-sm ${confidenceColor(pct)}`}
                             >
                               {pct.toFixed(1)}% match
+                            </span>
+                          )}
+                          {pct === null && r.fallback && (
+                            <span className="absolute top-3 right-3 z-10 text-xs font-semibold px-2.5 py-1 rounded-full bg-sky-500/20 text-sky-300 border border-sky-500/30">
+                              Popular pick
                             </span>
                           )}
                         </motion.div>

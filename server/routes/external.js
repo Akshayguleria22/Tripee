@@ -8,6 +8,7 @@ const { asyncHandler, AppError } = require('../middleware/errorHandler');
 const { optionalAuth } = require('../middleware/auth');
 const Place = require('../models/Place');
 const { fetchAndPersistNearby, geocodeQuery } = require('../services/overpassService');
+const { getCache, setCache } = require('../services/cacheService');
 
 const router = express.Router();
 
@@ -30,6 +31,14 @@ router.get(
 		const { city, lat, lon } = req.query;
 		if (!city && (!lat || !lon)) {
 			throw new AppError('Provide city or lat+lon', 400);
+		}
+
+		const weatherCacheKey = city
+			? `external:weather:city:${String(city).trim().toLowerCase()}`
+			: `external:weather:coords:${Number(lat).toFixed(3)}:${Number(lon).toFixed(3)}`;
+		const cachedWeather = await getCache(weatherCacheKey);
+		if (cachedWeather) {
+			return res.json({ success: true, data: cachedWeather, cached: true });
 		}
 
 		const locParam = city
@@ -83,25 +92,29 @@ router.get(
 
 		const currentWeatherMeta = current.weather?.[0] || {};
 
+		const weatherPayload = {
+			current: {
+				temp: toNumber(current.main?.temp),
+				feels_like: toNumber(current.main?.feels_like),
+				feelsLike: toNumber(current.main?.feels_like),
+				humidity: toNumber(current.main?.humidity),
+				weather: currentWeatherMeta,
+				description: currentWeatherMeta.description || '',
+				wind: current.wind,
+				windSpeed: toNumber(current.wind?.speed),
+				city: current.name,
+				country: current.sys?.country,
+				icon: currentWeatherMeta.icon || '',
+				iconUrl: currentWeatherMeta.icon ? `https://openweathermap.org/img/wn/${currentWeatherMeta.icon}@2x.png` : null,
+			},
+			forecast: Object.values(dailyMap).slice(0, 5),
+		};
+
+		await setCache(weatherCacheKey, weatherPayload, 15 * 60);
+
 		res.json({
 			success: true,
-			data: {
-				current: {
-					temp: toNumber(current.main?.temp),
-					feels_like: toNumber(current.main?.feels_like),
-					feelsLike: toNumber(current.main?.feels_like),
-					humidity: toNumber(current.main?.humidity),
-					weather: currentWeatherMeta,
-					description: currentWeatherMeta.description || '',
-					wind: current.wind,
-					windSpeed: toNumber(current.wind?.speed),
-					city: current.name,
-					country: current.sys?.country,
-					icon: currentWeatherMeta.icon || '',
-					iconUrl: currentWeatherMeta.icon ? `https://openweathermap.org/img/wn/${currentWeatherMeta.icon}@2x.png` : null,
-				},
-				forecast: Object.values(dailyMap).slice(0, 5),
-			},
+			data: weatherPayload,
 		});
 	}),
 );
@@ -124,6 +137,11 @@ router.get(
 		const parsedLon = parseFloat(lon);
 		const parsedRadius = parseInt(radius);
 		const parsedLimit = parseInt(limit);
+		const nearbyCacheKey = `external:nearby:${parsedLat.toFixed(3)}:${parsedLon.toFixed(3)}:${parsedRadius}:${parsedLimit}`;
+		const cachedNearby = await getCache(nearbyCacheKey);
+		if (cachedNearby) {
+			return res.json({ success: true, data: cachedNearby, cached: true });
+		}
 
 		if (Number.isNaN(parsedLat) || Number.isNaN(parsedLon)) {
 			throw new AppError('lat and lon must be valid numbers', 400);
@@ -167,9 +185,17 @@ router.get(
 
 			const cleaned = detailed.filter(Boolean);
 
+			const payload = {
+				attractions: cleaned,
+				total: cleaned.length,
+				source: 'opentripmap',
+			};
+
+			await setCache(nearbyCacheKey, payload, 30 * 60);
+
 			return res.json({
 				success: true,
-				data: { attractions: cleaned, total: cleaned.length, source: 'opentripmap' },
+				data: payload,
 			});
 		} catch (error) {
 			console.warn('[external/nearby-attractions] OpenTripMap failed, using local fallback:', error.message);
@@ -231,9 +257,17 @@ router.get(
 				directionsUrl: `https://www.google.com/maps/dir/?api=1&destination=${p.location?.coordinates?.[1]},${p.location?.coordinates?.[0]}`,
 			}));
 
+			const payload = {
+				attractions,
+				total: attractions.length,
+				source: 'local_fallback',
+			};
+
+			await setCache(nearbyCacheKey, payload, 10 * 60);
+
 			return res.json({
 				success: true,
-				data: { attractions, total: attractions.length, source: 'local_fallback' },
+				data: payload,
 			});
 		}
 	}),
@@ -252,6 +286,12 @@ router.get(
 	asyncHandler(async (req, res) => {
 		const { q } = req.query;
 		if (!q) throw new AppError('Query (q) is required', 400);
+
+		const wikiCacheKey = `external:wiki:${String(q).trim().toLowerCase()}`;
+		const cachedWiki = await getCache(wikiCacheKey);
+		if (cachedWiki) {
+			return res.json({ success: true, data: cachedWiki, cached: true });
+		}
 
 		const candidateQueries = [
 			String(q).trim(),
@@ -303,17 +343,21 @@ router.get(
 			return res.json({ success: true, data: null });
 		}
 
+		const wikiPayload = {
+			title: summary.title,
+			extract: summary.extract,
+			description: summary.description,
+			thumbnail: summary.thumbnail?.source || null,
+			image: summary.originalimage?.source || null,
+			url: summary.content_urls?.desktop?.page || null,
+			coordinates: summary.coordinates || null,
+		};
+
+		await setCache(wikiCacheKey, wikiPayload, 24 * 3600);
+
 		res.json({
 			success: true,
-			data: {
-				title: summary.title,
-				extract: summary.extract,
-				description: summary.description,
-				thumbnail: summary.thumbnail?.source || null,
-				image: summary.originalimage?.source || null,
-				url: summary.content_urls?.desktop?.page || null,
-				coordinates: summary.coordinates || null,
-			},
+			data: wikiPayload,
 		});
 	}),
 );
@@ -348,7 +392,6 @@ router.get(
 		}
 
 		const parsedRadius = parseInt(radius);
-		const { getCache, setCache } = require('../services/cacheService');
 		const { generateNearbyRecommendations } = require('../services/groqService');
 
 		const cacheKey = `nearby:services:${parsedLat.toFixed(2)}:${parsedLon.toFixed(2)}:${parsedRadius}:${String(destination || '').toLowerCase()}`;

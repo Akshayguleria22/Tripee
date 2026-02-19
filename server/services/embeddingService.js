@@ -11,19 +11,43 @@ let embeddingQueue = null;
 const redisClient = getRedisClient();
 
 if (redisClient) {
-	embeddingQueue = new Bull('embedding-processing', process.env.REDIS_URL || 'redis://localhost:6379');
+	embeddingQueue = new Bull('embedding-processing', process.env.REDIS_URL);
 	console.log('📦 Embedding queue initialized with Redis');
 } else {
 	console.log('⚠️  Embedding queue disabled - Redis not available');
 	console.log('ℹ️  Image uploads will work, but embeddings won\'t be generated automatically');
 }
 
-const normalizeMlServiceUrl = (url) => {
-	if (!url) return 'http://127.0.0.1:8000';
-	return url.replace('://localhost', '://127.0.0.1');
-};
+const ML_SERVICE_URL = (process.env.ML_SERVICE_URL || 'https://USERNAME-tripee-ml.hf.space').replace(/\/+$/, '');
+const ML_REQUEST_TIMEOUT_MS = Number(process.env.ML_REQUEST_TIMEOUT_MS || 25000);
+const ML_REQUEST_RETRIES = Number(process.env.ML_REQUEST_RETRIES || 2);
 
-const ML_SERVICE_URL = normalizeMlServiceUrl(process.env.ML_SERVICE_URL || 'http://127.0.0.1:8000');
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+const requestMlEmbeddingWithRetry = async (formData) => {
+	let lastError = null;
+
+	for (let attempt = 0; attempt <= ML_REQUEST_RETRIES; attempt++) {
+		try {
+			const response = await axios.post(`${ML_SERVICE_URL}/embed`, formData, {
+				headers: formData.getHeaders(),
+				maxBodyLength: Infinity,
+				timeout: ML_REQUEST_TIMEOUT_MS,
+			});
+			return response;
+		} catch (error) {
+			lastError = error;
+			const canRetry = attempt < ML_REQUEST_RETRIES;
+			const status = error?.response?.status;
+			const retryable = !status || status >= 500 || status === 429;
+
+			if (!canRetry || !retryable) break;
+			await sleep(500 * 2 ** attempt);
+		}
+	}
+
+	throw lastError;
+};
 
 /**
  * Add job to embedding queue
@@ -85,15 +109,7 @@ if (embeddingQueue) {
 			});
 
 			const startTime = Date.now();
-			const response = await axios.post(
-				`${ML_SERVICE_URL}/embed`,
-				formData,
-				{
-					headers: formData.getHeaders(),
-					maxBodyLength: Infinity,
-					timeout: 30000,
-				}
-			);
+			const response = await requestMlEmbeddingWithRetry(formData);
 
 			const processingTime = Date.now() - startTime;
 			const { vector, confidence } = response.data;

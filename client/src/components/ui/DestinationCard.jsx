@@ -1,7 +1,18 @@
-import { useState, memo } from 'react';
+import { useState, useEffect, memo } from 'react';
 import { motion } from 'framer-motion';
 import { Heart, MapPin, Star } from 'lucide-react';
 import { cardHover, fadeUpDelayed } from '../../utils/motion';
+
+const DEFAULT_CARD_IMAGE = 'https://images.unsplash.com/photo-1507525428034-b723cf961d3e?w=400&q=75';
+
+const normalizeCardImage = (value) => {
+  if (typeof value !== 'string') return null;
+  let candidate = value.trim();
+  if (!candidate) return null;
+  if (candidate.startsWith('//')) candidate = `https:${candidate}`;
+  if (!/^https?:\/\//i.test(candidate)) return null;
+  return candidate;
+};
 
 const DestinationCard = memo(function DestinationCard({
   id,
@@ -17,6 +28,23 @@ const DestinationCard = memo(function DestinationCard({
   index = 0,
 }) {
   const [imgLoaded, setImgLoaded] = useState(false);
+  const [imgSrc, setImgSrc] = useState(() => normalizeCardImage(image) || DEFAULT_CARD_IMAGE);
+
+  useEffect(() => {
+    setImgLoaded(false);
+    setImgSrc(normalizeCardImage(image) || DEFAULT_CARD_IMAGE);
+  }, [image]);
+
+  const handleImageError = () => {
+    if (imgSrc !== DEFAULT_CARD_IMAGE) {
+      setImgLoaded(false);
+      setImgSrc(DEFAULT_CARD_IMAGE);
+      return;
+    }
+
+    // Stop the skeleton pulse if the fallback image also fails.
+    setImgLoaded(true);
+  };
 
   return (
     <motion.div
@@ -31,10 +59,11 @@ const DestinationCard = memo(function DestinationCard({
           <div className="absolute inset-0 bg-[var(--surface)] animate-pulse" />
         )}
         <img
-          src={image || `https://images.unsplash.com/photo-1507525428034-b723cf961d3e?w=400&q=75`}
+          src={imgSrc}
           alt={title}
           loading="lazy"
           onLoad={() => setImgLoaded(true)}
+          onError={handleImageError}
           className={`w-full h-full object-cover transition-transform duration-500 group-hover:scale-110 ${imgLoaded ? 'opacity-100' : 'opacity-0'}`}
         />
         {/* Gradient overlay */}

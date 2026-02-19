@@ -39,7 +39,7 @@ npm run preview
 ## Environment
 
 - `VITE_API_URL`
-  - default fallback in code: `http://localhost:4000/api/v1`
+  - production example: `https://tripee-api.onrender.com/api/v1`
 
 ---
 

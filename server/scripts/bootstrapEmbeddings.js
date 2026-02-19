@@ -17,20 +17,95 @@ const Artifact = require('../models/Artifact');
 const ArtifactEmbedding = require('../models/ArtifactEmbedding');
 
 const args = process.argv.slice(2);
-const maxItems = args.includes('--limit') ? parseInt(args[args.indexOf('--limit') + 1]) : 0;
+const limitKeyValueArg = args.find((arg) => arg.startsWith('--limit='));
+const bareNumericArg = args.find((arg) => /^\d+$/.test(arg));
+const maxItems = args.includes('--limit')
+	? parseInt(args[args.indexOf('--limit') + 1], 10)
+	: limitKeyValueArg
+		? parseInt(limitKeyValueArg.split('=')[1], 10)
+		: bareNumericArg
+			? parseInt(bareNumericArg, 10)
+			: 0;
 const force = args.includes('--force');
 
-const ML_URL = (process.env.ML_SERVICE_URL || 'http://127.0.0.1:8000').replace('://localhost', '://127.0.0.1');
+const ML_URL = (process.env.ML_SERVICE_URL || 'https://USERNAME-tripee-ml.hf.space').replace(/\/+$/, '');
+const REQUEST_DELAY_MS = Number(process.env.EMBEDDING_BOOTSTRAP_DELAY_MS || 1200);
+const MAX_DOWNLOAD_RETRIES = Number(process.env.EMBEDDING_BOOTSTRAP_DOWNLOAD_RETRIES || 3);
 
 const sleep = (ms) => new Promise(r => setTimeout(r, ms));
+
+const IMAGE_HEADERS = {
+	'User-Agent':
+		'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
+	Accept: 'image/avif,image/webp,image/apng,image/*,*/*;q=0.8',
+	'Accept-Language': 'en-US,en;q=0.9',
+};
+
+const describeAxiosError = (error, stage) => {
+	if (!error?.response) return `${stage} failed: ${error.message}`;
+
+	const status = error.response.status;
+	const statusText = error.response.statusText || 'Unknown';
+	const source = stage === 'download' ? 'Image source' : 'ML service';
+	return `${source} returned ${status} ${statusText}`;
+};
+
+const getRetryDelayMs = (error, attempt) => {
+	const retryAfterRaw = error?.response?.headers?.['retry-after'];
+	const retryAfterSeconds = Number.parseInt(retryAfterRaw, 10);
+	if (Number.isFinite(retryAfterSeconds) && retryAfterSeconds > 0) {
+		return retryAfterSeconds * 1000;
+	}
+
+	return Math.min(12000, 1500 * Math.pow(2, attempt));
+};
+
+const downloadImageWithRetry = async (url) => {
+	let lastError;
+
+	for (let attempt = 0; attempt <= MAX_DOWNLOAD_RETRIES; attempt++) {
+		try {
+			return await axios.get(url, {
+				responseType: 'arraybuffer',
+				timeout: 15000,
+				headers: IMAGE_HEADERS,
+			});
+		} catch (error) {
+			lastError = error;
+			if (error?.response?.status !== 429 || attempt === MAX_DOWNLOAD_RETRIES) {
+				throw error;
+			}
+
+			const retryDelay = getRetryDelayMs(error, attempt);
+			await sleep(retryDelay);
+		}
+	}
+
+	throw lastError;
+};
+
+const ensureArtifactEmbeddingIndexes = async () => {
+	const collection = ArtifactEmbedding.collection;
+	const indexes = await collection.indexes();
+	const artifactImageIndex = indexes.find((idx) => idx.name === 'artifactImage_1');
+
+	if (artifactImageIndex?.unique && !artifactImageIndex?.sparse && !artifactImageIndex?.partialFilterExpression) {
+		console.log('ℹ️  Updating ArtifactEmbedding index artifactImage_1 to sparse unique');
+		await collection.dropIndex('artifactImage_1');
+		await collection.createIndex({ artifactImage: 1 }, { unique: true, sparse: true, name: 'artifactImage_1' });
+	}
+};
 
 const bootstrap = async () => {
 	console.log('🧠 Embedding Bootstrap');
 	console.log(`   ML Service: ${ML_URL}`);
 	console.log(`   Force re-generate: ${force}\n`);
+	console.log(`   Delay between artifacts: ${REQUEST_DELAY_MS}ms`);
+	console.log(`   Download retries on 429: ${MAX_DOWNLOAD_RETRIES}\n`);
 
 	await mongoose.connect(process.env.MONGODB_URI || 'mongodb://localhost:27017/tripee');
 	console.log('✅ MongoDB connected');
+	await ensureArtifactEmbeddingIndexes();
 
 	// Check ML service health
 	try {
@@ -61,14 +136,12 @@ const bootstrap = async () => {
 
 	for (let i = 0; i < artifacts.length; i++) {
 		const a = artifacts[i];
+		let currentStage = 'download';
 		try {
 			process.stdout.write(`[${i + 1}/${artifacts.length}] ${a.title.substring(0, 50)}... `);
 
 			// Download image
-			const imgRes = await axios.get(a.imageUrl, {
-				responseType: 'arraybuffer',
-				timeout: 15000,
-			});
+			const imgRes = await downloadImageWithRetry(a.imageUrl);
 
 			// Send to ML service
 			const formData = new FormData();
@@ -77,6 +150,7 @@ const bootstrap = async () => {
 				contentType: 'image/jpeg',
 			});
 
+			currentStage = 'embed';
 			const embRes = await axios.post(`${ML_URL}/embed`, formData, {
 				headers: formData.getHeaders(),
 				timeout: 30000,
@@ -104,10 +178,14 @@ const bootstrap = async () => {
 			console.log(`✅ (${vector.length}d, conf: ${confidence?.toFixed(2)})`);
 
 			// Rate limit
-			await sleep(300);
+			await sleep(REQUEST_DELAY_MS);
 		} catch (err) {
 			failed++;
-			console.log(`❌ ${err.message}`);
+			if (err?.response?.status === 403) {
+				console.log(`❌ ${describeAxiosError(err, currentStage)}. URL: ${a.imageUrl}`);
+			} else {
+				console.log(`❌ ${describeAxiosError(err, currentStage)}`);
+			}
 		}
 	}
 

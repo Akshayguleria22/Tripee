@@ -1,21 +1,68 @@
 const express = require('express');
 const axios = require('axios');
 const FormData = require('form-data');
+const crypto = require('crypto');
 const ArtifactImage = require('../models/ArtifactImage');
 const Artifact = require('../models/Artifact');
+const ArtifactEmbedding = require('../models/ArtifactEmbedding');
 const { asyncHandler, AppError } = require('../middleware/errorHandler');
 const { authenticate } = require('../middleware/auth');
 const { uploadSingle } = require('../middleware/upload');
 const { uploadImage, deleteFromS3 } = require('../utils/s3');
 const { enqueueEmbeddingJob, searchSimilar } = require('../services/embeddingService');
+const { getCache, setCache } = require('../services/cacheService');
 
 const router = express.Router();
-const normalizeMlServiceUrl = (url) => {
-	if (!url) return 'http://127.0.0.1:8000';
-	return url.replace('://localhost', '://127.0.0.1');
+const ML_SERVICE_URL = (process.env.ML_SERVICE_URL || 'https://USERNAME-tripee-ml.hf.space').replace(/\/+$/, '');
+const ML_REQUEST_TIMEOUT_MS = Number(process.env.ML_REQUEST_TIMEOUT_MS || 25000);
+const ML_REQUEST_RETRIES = Number(process.env.ML_REQUEST_RETRIES || 2);
+
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+const requestMlEmbedding = async (formData) => {
+	let lastError = null;
+
+	for (let attempt = 0; attempt <= ML_REQUEST_RETRIES; attempt++) {
+		try {
+			const response = await axios.post(`${ML_SERVICE_URL}/embed`, formData, {
+				headers: formData.getHeaders(),
+				maxBodyLength: Infinity,
+				timeout: ML_REQUEST_TIMEOUT_MS,
+			});
+			return response.data;
+		} catch (error) {
+			lastError = error;
+			const canRetry = attempt < ML_REQUEST_RETRIES;
+			const status = error?.response?.status;
+			const retryable = !status || status >= 500 || status === 429;
+
+			if (!canRetry || !retryable) break;
+
+			await sleep(500 * 2 ** attempt);
+		}
+	}
+
+	throw lastError;
 };
 
-const ML_SERVICE_URL = normalizeMlServiceUrl(process.env.ML_SERVICE_URL || 'http://127.0.0.1:8000');
+const getMetadataFallbackResults = async (note) => {
+	const fallbackArtifacts = await Artifact.find({ status: 'published' })
+		.sort({ viewCount: -1, averageRating: -1 })
+		.limit(5)
+		.populate('images', 'url thumbnailUrl')
+		.lean();
+
+	return {
+		results: fallbackArtifacts.map((a) => ({
+			artifact: a,
+			confidence: null,
+			similarity: null,
+			fallback: true,
+		})),
+		count: fallbackArtifacts.length,
+		note,
+	};
+};
 
 /**
  * @route   POST /api/v1/images/upload
@@ -113,28 +160,43 @@ router.post('/search', uploadSingle, asyncHandler(async (req, res) => {
 		throw new AppError('No image file provided', 400);
 	}
 
-	try {
-		const formData = new FormData();
-		formData.append('file', req.file.buffer, {
-			filename: req.file.originalname || 'query-image.jpg',
-			contentType: req.file.mimetype || 'image/jpeg',
+	const imageHash = crypto
+		.createHash('sha256')
+		.update(req.file.buffer)
+		.digest('hex');
+	const responseCacheKey = `visual:search:response:${imageHash}`;
+	const vectorCacheKey = `visual:search:vector:${imageHash}`;
+
+	const cachedResponse = await getCache(responseCacheKey);
+	if (cachedResponse) {
+		return res.json({
+			success: true,
+			data: {
+				...cachedResponse,
+				cached: true,
+			},
 		});
+	}
 
-		// Send image to ML service for embedding
-		const mlResponse = await axios.post(
-			`${ML_SERVICE_URL}/embed`,
-			formData,
-			{
-				headers: formData.getHeaders(),
-				maxBodyLength: Infinity,
-				timeout: 30000,
-			}
-		);
+	try {
+		let vector = await getCache(vectorCacheKey);
 
-		const { vector } = mlResponse.data;
+		if (!vector) {
+			const formData = new FormData();
+			formData.append('file', req.file.buffer, {
+				filename: req.file.originalname || 'query-image.jpg',
+				contentType: req.file.mimetype || 'image/jpeg',
+			});
 
-		// Search for similar embeddings
-		const results = await searchSimilar(vector, 5);
+			const mlResponse = await requestMlEmbedding(formData);
+			vector = mlResponse.vector;
+			await setCache(vectorCacheKey, vector, 24 * 3600);
+		}
+
+		// Search for similar embeddings (if available)
+		const embeddingCount = await ArtifactEmbedding.estimatedDocumentCount();
+		const hasEmbeddings = embeddingCount > 0;
+		const results = hasEmbeddings ? await searchSimilar(vector, 5) : [];
 
 		// Format results
 		const formattedResults = await Promise.all(
@@ -153,46 +215,59 @@ router.post('/search', uploadSingle, asyncHandler(async (req, res) => {
 
 		// If visual search returned nothing, fall back to metadata-based results
 		if (formattedResults.length === 0) {
-			const fallbackArtifacts = await Artifact.find({ status: 'published' })
-				.sort({ viewCount: -1, averageRating: -1 })
-				.limit(5)
-				.populate('images', 'url thumbnailUrl')
-				.lean();
+			const fallbackPayload = await getMetadataFallbackResults(
+				hasEmbeddings
+					? 'No close visual matches found. Showing popular artifacts instead.'
+					: 'Visual embeddings are not available yet. Showing popular artifacts. Run npm run bootstrap-embeddings in server to enable true visual similarity.'
+			);
+
+			await setCache(responseCacheKey, fallbackPayload, 15 * 60);
 
 			return res.json({
 				success: true,
-				data: {
-					results: fallbackArtifacts.map(a => ({
-						artifact: a,
-						confidence: 0,
-						similarity: 0,
-						fallback: true,
-					})),
-					count: fallbackArtifacts.length,
-					note: 'No embedding matches found. Showing popular artifacts instead.',
-				},
+				data: fallbackPayload,
 			});
 		}
 
+		const successPayload = {
+			results: formattedResults,
+			count: formattedResults.length,
+		};
+
+		await setCache(responseCacheKey, successPayload, 15 * 60);
+
 		res.json({
 			success: true,
-			data: {
-				results: formattedResults,
-				count: formattedResults.length,
-			},
+			data: successPayload,
 		});
 	} catch (error) {
 		console.error('Visual search error:', error);
-		
-		if (error.code === 'ECONNREFUSED' || error.code === 'ECONNABORTED') {
-			throw new AppError('ML service unavailable. Please try again later.', 503);
+
+		const cachedAfterFailure = await getCache(responseCacheKey);
+		if (cachedAfterFailure) {
+			return res.json({
+				success: true,
+				data: {
+					...cachedAfterFailure,
+					cached: true,
+					note: 'ML service unavailable. Returning cached visual search results.',
+				},
+			});
 		}
 
 		if (error.response?.status === 422) {
 			throw new AppError('ML service rejected the image payload. Please upload a valid image and try again.', 422);
 		}
-		
-		throw new AppError('Visual search failed', 500);
+
+		const fallbackPayload = await getMetadataFallbackResults(
+			'ML service is temporarily unavailable. Showing popular artifacts as a fallback.'
+		);
+		await setCache(responseCacheKey, fallbackPayload, 5 * 60);
+
+		return res.json({
+			success: true,
+			data: fallbackPayload,
+		});
 	}
 }));
 

@@ -13,40 +13,68 @@ app = FastAPI(
     version="2.0.0"
 )
 
+backend_origins = (
+    os.getenv("BACKEND_URLS")
+    or os.getenv("BACKEND_URL")
+    or "*"
+)
+allow_origins = [o.strip() for o in backend_origins.split(",") if o.strip()] if backend_origins != "*" else ["*"]
+
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],
-    allow_credentials=True,
+    allow_origins=allow_origins,
+    allow_credentials=False if allow_origins == ["*"] else True,
     allow_methods=["*"],
     allow_headers=["*"],
 )
 
-# ── CLIP model loading (real model when torch+clip installed, mock otherwise) ──
+# ── CLIP model loading (lazy: load on first request) ──
 
 _clip_model = None
 _clip_preprocess = None
 _clip_tokenize = None
 _device = "cpu"
 _model_name = "clip-vit-l-14 (mock)"
+_clip_module = None
+_torch_module = None
+_model_init_attempted = False
 
-try:
-    import torch
-    import clip as clip_module
+def _ensure_clip_model_loaded() -> bool:
+    global _clip_model, _clip_preprocess, _clip_tokenize
+    global _device, _model_name, _clip_module, _torch_module, _model_init_attempted
 
-    _device = "cuda" if torch.cuda.is_available() else "cpu"
-    _clip_model, _clip_preprocess = clip_module.load("ViT-L/14", device=_device)
-    _clip_tokenize = clip_module.tokenize
-    _model_name = "clip-vit-l-14"
-    print(f"✅ CLIP model loaded on {_device}")
-except ImportError:
-    print("⚠️  torch/clip not installed — running in mock embedding mode")
-except Exception as e:
-    print(f"⚠️  CLIP load failed ({e}) — running in mock embedding mode")
+    if _clip_model is not None:
+        return True
+    if _model_init_attempted:
+        return False
+
+    _model_init_attempted = True
+
+    try:
+        import torch
+        import clip as clip_module
+
+        _torch_module = torch
+        _clip_module = clip_module
+        _device = "cuda" if torch.cuda.is_available() else "cpu"
+        _clip_model, _clip_preprocess = clip_module.load("ViT-L/14", device=_device)
+        _clip_tokenize = clip_module.tokenize
+        _model_name = "clip-vit-l-14"
+        print(f"✅ CLIP model loaded lazily on {_device}")
+        return True
+    except ImportError:
+        print("⚠️  torch/clip not installed — running in mock embedding mode")
+        return False
+    except Exception as e:
+        print(f"⚠️  CLIP load failed ({e}) — running in mock embedding mode")
+        return False
 
 
 def _embed_image_real(image: Image.Image) -> np.ndarray:
     """Generate embedding using real CLIP model."""
-    import torch
+    if _clip_model is None and not _ensure_clip_model_loaded():
+        raise RuntimeError("CLIP model unavailable")
+    torch = _torch_module
     img_input = _clip_preprocess(image).unsqueeze(0).to(_device)
     with torch.no_grad():
         features = _clip_model.encode_image(img_input)
@@ -56,7 +84,9 @@ def _embed_image_real(image: Image.Image) -> np.ndarray:
 
 def _embed_text_real(text: str) -> np.ndarray:
     """Generate text embedding using real CLIP model."""
-    import torch
+    if _clip_model is None and not _ensure_clip_model_loaded():
+        raise RuntimeError("CLIP model unavailable")
+    torch = _torch_module
     tokens = _clip_tokenize([text]).to(_device)
     with torch.no_grad():
         features = _clip_model.encode_text(tokens)
@@ -99,11 +129,12 @@ def root():
 
 @app.get("/health")
 def health_check():
+    real_model_ready = _clip_model is not None
     return {
-        "status": "healthy",
+        "status": "ok",
         "model": _model_name,
         "device": _device,
-        "real_model": _clip_model is not None,
+        "real_model": real_model_ready,
     }
 
 
@@ -117,7 +148,7 @@ async def generate_embedding(file: UploadFile = File(...)):
         if image.size[0] < 50 or image.size[1] < 50:
             raise HTTPException(status_code=400, detail="Image too small")
 
-        if _clip_model is not None:
+        if _clip_model is not None or _ensure_clip_model_loaded():
             vector = _embed_image_real(image).tolist()
         else:
             vector = _embed_image_mock(image, contents).tolist()
@@ -141,7 +172,7 @@ async def generate_embedding(file: UploadFile = File(...)):
 async def generate_text_embedding(text: str = Query(..., min_length=1, max_length=500)):
     """Generate a CLIP text embedding for semantic search against image vectors."""
     try:
-        if _clip_model is not None:
+        if _clip_model is not None or _ensure_clip_model_loaded():
             vector = _embed_text_real(text).tolist()
         else:
             vector = _embed_text_mock(text).tolist()
@@ -169,7 +200,7 @@ async def batch_generate_embeddings(files: List[UploadFile] = File(...)):
             contents = await file.read()
             image = Image.open(io.BytesIO(contents)).convert("RGB")
 
-            if _clip_model is not None:
+            if _clip_model is not None or _ensure_clip_model_loaded():
                 vector = _embed_image_real(image).tolist()
             else:
                 vector = _embed_image_mock(image, contents).tolist()
@@ -206,7 +237,7 @@ async def compare_images(
         img1 = Image.open(io.BytesIO(contents1)).convert("RGB")
         img2 = Image.open(io.BytesIO(contents2)).convert("RGB")
 
-        if _clip_model is not None:
+        if _clip_model is not None or _ensure_clip_model_loaded():
             vec1 = _embed_image_real(img1)
             vec2 = _embed_image_real(img2)
         else:
@@ -246,13 +277,13 @@ async def hybrid_search(
     if file:
         contents = await file.read()
         image = Image.open(io.BytesIO(contents)).convert("RGB")
-        if _clip_model is not None:
+        if _clip_model is not None or _ensure_clip_model_loaded():
             image_vec = _embed_image_real(image)
         else:
             image_vec = _embed_image_mock(image, contents)
 
     if text:
-        if _clip_model is not None:
+        if _clip_model is not None or _ensure_clip_model_loaded():
             text_vec = _embed_text_real(text)
         else:
             text_vec = _embed_text_mock(text)
@@ -281,13 +312,19 @@ async def hybrid_search(
     }
 
 
+@app.post("/images/search")
+async def images_search_alias(file: UploadFile = File(...)):
+    """Alias endpoint for backend integrations expecting /images/search."""
+    return await generate_embedding(file)
+
+
 # ── Entry point ────────────────────────────────────────────────────────────────
 
 if __name__ == "__main__":
     uvicorn.run(
         "main:app",
         host="0.0.0.0",
-        port=int(os.getenv("ML_PORT", "8000")),
-        reload=True,
+        port=int(os.getenv("PORT", os.getenv("ML_PORT", "7860"))),
+        reload=False,
         log_level="info",
     )

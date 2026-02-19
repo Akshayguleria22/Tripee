@@ -5,9 +5,7 @@ const artifactEmbeddingSchema = new mongoose.Schema(
 		artifactImage: {
 			type: mongoose.Schema.Types.ObjectId,
 			ref: 'ArtifactImage',
-			required: true,
-			unique: true,
-			index: true,
+			required: false,
 		},
 		artifact: {
 			type: mongoose.Schema.Types.ObjectId,
@@ -38,6 +36,7 @@ const artifactEmbeddingSchema = new mongoose.Schema(
 );
 
 // Indexes
+artifactEmbeddingSchema.index({ artifactImage: 1 }, { unique: true, sparse: true });
 artifactEmbeddingSchema.index({ vectorDbId: 1 });
 artifactEmbeddingSchema.index({ artifact: 1 });
 artifactEmbeddingSchema.index({ createdAt: -1 });

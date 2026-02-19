@@ -181,7 +181,7 @@ const generateEmbedding = async (artifact) => {
 			contentType: 'image/jpeg',
 		});
 
-		const mlUrl = (process.env.ML_SERVICE_URL || 'http://127.0.0.1:8000').replace('://localhost', '://127.0.0.1');
+		const mlUrl = (process.env.ML_SERVICE_URL || 'https://USERNAME-tripee-ml.hf.space').replace(/\/+$/, '');
 		const embRes = await axios.post(`${mlUrl}/embed`, formData, {
 			headers: formData.getHeaders(),
 			timeout: 30000,
