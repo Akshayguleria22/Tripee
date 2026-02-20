@@ -39,14 +39,17 @@ app.use(passport.initialize());
 // Middleware
 const allowedOrigins = (process.env.FRONTEND_URLS || process.env.FRONTEND_URL || 'http://localhost:5173,http://localhost:5174')
 	.split(',')
-	.map((origin) => origin.trim())
+	.map((o) => o.trim().replace(/\/+$/, '').toLowerCase())
 	.filter(Boolean);
 
 const corsOptions = {
 	origin: (origin, callback) => {
 		// Allow requests with no Origin (e.g., curl, Postman, server-to-server)
 		if (!origin) return callback(null, true);
-		if (allowedOrigins.includes(origin)) return callback(null, true);
+		const normalized = origin.trim().replace(/\/+$/, '').toLowerCase();
+		if (allowedOrigins.includes(normalized)) return callback(null, true);
+		// Allow any *.vercel.app preview/production deployment
+		if (/^https:\/\/[a-z0-9-]+\.vercel\.app$/i.test(normalized)) return callback(null, true);
 		return callback(null, false);
 	},
 	credentials: true,

@@ -10,6 +10,7 @@ const connectDB = async () => {
 			maxPoolSize: 10,
 			serverSelectionTimeoutMS: 5000,
 			socketTimeoutMS: 45000,
+			family: 4, // Force IPv4 — prevents IPv6/NAT64 timeouts on Atlas
 		};
 
 		await mongoose.connect(mongoURI, options);

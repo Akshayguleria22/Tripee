@@ -1,6 +1,7 @@
 const Redis = require('ioredis');
 
 let redisClient = null;
+let redisGaveUp = false;
 
 const connectRedis = () => {
 	try {
@@ -15,13 +16,16 @@ const connectRedis = () => {
 		redisClient = new Redis(redisURL, {
 			maxRetriesPerRequest: 3,
 			enableReadyCheck: true,
+			connectTimeout: 5000,
+			family: 4, // Force IPv4
 			retryStrategy: (times) => {
 				if (times > 3) {
-					console.log('⚠️  Redis connection failed after 3 retries');
-					console.log('ℹ️  Continuing without Redis - background jobs disabled\n');
+					console.log('⚠️  Redis connection failed after 3 retries — continuing without Redis');
+					redisGaveUp = true;
+					redisClient = null;
 					return null; // Stop retrying
 				}
-				const delay = Math.min(times * 50, 2000);
+				const delay = Math.min(times * 200, 2000);
 				return delay;
 			},
 		});
@@ -31,13 +35,16 @@ const connectRedis = () => {
 		});
 		
 		redisClient.on('error', (err) => {
-			console.error('❌ Redis error:', err.message);
-			console.log('ℹ️  Continuing without Redis - background jobs disabled\n');
+			if (!redisGaveUp) {
+				console.error('❌ Redis error:', err.message);
+			}
 			redisClient = null;
 		});
 		
 		redisClient.on('close', () => {
-			console.warn('⚠️  Redis connection closed');
+			if (!redisGaveUp) {
+				console.warn('⚠️  Redis connection closed');
+			}
 		});
 		
 		return redisClient;
@@ -49,6 +56,7 @@ const connectRedis = () => {
 };
 
 const getRedisClient = () => {
+	if (redisGaveUp) return null;
 	if (!redisClient) {
 		redisClient = connectRedis();
 	}

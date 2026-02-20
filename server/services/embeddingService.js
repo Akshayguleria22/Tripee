@@ -10,9 +10,23 @@ const { getRedisClient } = require('../config/redis');
 let embeddingQueue = null;
 const redisClient = getRedisClient();
 
-if (redisClient) {
-	embeddingQueue = new Bull('embedding-processing', process.env.REDIS_URL);
-	console.log('📦 Embedding queue initialized with Redis');
+if (redisClient && process.env.REDIS_URL) {
+	try {
+		embeddingQueue = new Bull('embedding-processing', process.env.REDIS_URL, {
+			redis: { family: 4, connectTimeout: 5000, maxRetriesPerRequest: 2 },
+			settings: { stalledInterval: 30000, maxStalledCount: 1 },
+		});
+		embeddingQueue.on('error', (err) => {
+			if (!embeddingQueue._errorLogged) {
+				console.warn('⚠️  Embedding queue error:', err.message, '— queue disabled');
+				embeddingQueue._errorLogged = true;
+			}
+		});
+		console.log('📦 Embedding queue initialized with Redis');
+	} catch (err) {
+		console.warn('⚠️  Could not create embedding queue:', err.message);
+		embeddingQueue = null;
+	}
 } else {
 	console.log('⚠️  Embedding queue disabled - Redis not available');
 	console.log('ℹ️  Image uploads will work, but embeddings won\'t be generated automatically');

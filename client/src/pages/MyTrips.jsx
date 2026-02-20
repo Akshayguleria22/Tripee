@@ -14,10 +14,35 @@ import { handleApiResponse, toastError } from '../utils/apiHelpers';
 import PageTransition from '../components/layout/PageTransition';
 import { GlassCard, Button, InputField, BudgetMeter, ChartCard, Modal, LoadingSkeleton } from '../components/ui';
 
-/* Unsplash destination image helper */
+/* Curated destination images (source.unsplash.com API is deprecated) */
+const DESTINATION_IMAGES = {
+  paris: 'photo-1502602898657-3e91760cbb34',
+  london: 'photo-1513635269975-59663e0ac1ad',
+  rome: 'photo-1552832230-c0197dd311b5',
+  tokyo: 'photo-1540959733332-eab4deabeeaf',
+  'new york': 'photo-1496442226666-8d4d0e62e6e9',
+  dubai: 'photo-1512453979798-5ea266f8880c',
+  istanbul: 'photo-1524231757912-21f4fe3a7200',
+  cairo: 'photo-1572252009286-268acec5ca0a',
+  delhi: 'photo-1587474260584-136574528ed5',
+  agra: 'photo-1564507592333-c60657eea523',
+  mumbai: 'photo-1570168007204-dfb528c6958f',
+  jaipur: 'photo-1599661046289-e31897846e41',
+  barcelona: 'photo-1583422409516-2895a77efded',
+  kyoto: 'photo-1493976040374-85c8e12f0c0e',
+  athens: 'photo-1555993539-1732b0258235',
+  sydney: 'photo-1506973035872-a4ec16b8e8d9',
+  bangkok: 'photo-1508009603885-50cf7c579365',
+  singapore: 'photo-1525625293386-3f8f99389edd',
+  amsterdam: 'photo-1534351590666-13e3e96b5017',
+  lisbon: 'photo-1585208798174-6cedd86e019a',
+};
+const FALLBACK_TRAVEL_IMAGE = 'photo-1488646953014-85cb44e25828';
+
 const getDestinationImage = (city, country) => {
-  const query = city || country || 'travel landscape';
-  return `https://source.unsplash.com/800x400/?${encodeURIComponent(query + ' travel')}`;
+  const key = (city || '').toLowerCase().trim();
+  const id = DESTINATION_IMAGES[key] || FALLBACK_TRAVEL_IMAGE;
+  return `https://images.unsplash.com/${id}?w=800&h=400&fit=crop&q=75`;
 };
 
 const TRAVEL_QUOTES = [

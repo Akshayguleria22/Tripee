@@ -1,67 +1,117 @@
 # Tripee
 
-Tripee is a full-stack travel and cultural discovery platform with trip planning, artifact exploration, visual search, and AI-powered insights.
+Tripee is a full-stack travel and cultural discovery platform with:
+- Trip planning and budget tracking
+- Places and cultural artifacts discovery
+- Visual search (ML embeddings)
+- AI-assisted recommendations
 
-## Free Cloud Architecture
+## Tech Stack
 
-- Frontend: Vercel (`client/`)
-- Backend API: Render free web service (`server/`)
-- ML Service: HuggingFace Spaces (`ml-service/`)
-- Database: MongoDB Atlas
-- Cache/Queue: Redis Cloud (`rediss://`)
-
-```mermaid
-graph TD
-  A[Vercel Frontend] --> B[Render API]
-  B --> C[(MongoDB Atlas)]
-  B --> D[(Redis Cloud)]
-  B --> E[HuggingFace Space ML]
-  B --> F[External APIs]
-```
+- Frontend: React + Vite (`client/`)
+- Backend API: Node.js + Express + MongoDB (`server/`)
+- ML Service: FastAPI + CLIP (`ml-service/`)
+- Optional cache/queue: Redis
 
 ## Monorepo Structure
 
 ```text
 Tripee/
-├─ client/                # Vercel-deployed Vite frontend
-│  ├─ vercel.json
-│  └─ .env.example
-├─ server/                # Render-deployed Node API
-│  └─ .env.example
-├─ ml-service/            # HuggingFace FastAPI app
-│  ├─ app.py
-│  ├─ main.py
-│  └─ requirements.txt
-├─ render.yaml            # Render blueprint
-└─ .env.example           # Cloud deployment env template
+├─ client/       # Web app (Vercel-ready)
+├─ server/       # API (Render-ready)
+├─ ml-service/   # ML service (Hugging Face Spaces-ready)
+├─ render.yaml   # Render blueprint for backend
+├─ DEPLOYMENT.md # Detailed cloud deployment guide
+└─ README.md
 ```
 
-## Required Environment Variables
+## Quick Start (Without Docker)
+
+### 1) Backend
+
+```bash
+cd server
+npm install
+cp .env.example .env
+npm run dev
+```
+
+Backend runs on `http://localhost:4000` by default.
+
+### 2) ML Service
+
+```bash
+cd ml-service
+pip install -r requirements.txt
+python app.py
+```
+
+ML service runs on `http://localhost:7860` by default.
+
+### 3) Frontend
+
+```bash
+cd client
+npm install
+cp .env.example .env
+npm run dev
+```
+
+Frontend runs on `http://localhost:5173`.
+
+## Environment Variables
 
 ### Frontend (`client/.env`)
 
 ```env
-VITE_API_URL=https://tripee-api.onrender.com/api/v1
+VITE_API_URL=http://127.0.0.1:4000/api/v1
 ```
 
 ### Backend (`server/.env`)
 
+Minimum for local run:
+
 ```env
-PORT=10000
+PORT=4000
 API_VERSION=v1
-MONGODB_URI=mongodb+srv://...
-REDIS_URL=rediss://default:password@host:port
-ML_SERVICE_URL=https://USERNAME-tripee-ml.hf.space
-FRONTEND_URL=https://tripee.vercel.app
-FRONTEND_URLS=https://tripee.vercel.app
+MONGODB_URI=mongodb+srv://<user>:<password>@<cluster>.mongodb.net/
+ML_SERVICE_URL=http://127.0.0.1:7860
+FRONTEND_URL=http://localhost:5173
 ```
 
-## Deployment
+Optional:
+- `REDIS_URL` (if set, queue/cache are enabled)
+- OAuth keys (Google/GitHub)
+- `GROQ_API_KEY`
 
-See [DEPLOYMENT.md](DEPLOYMENT.md) for end-to-end free-tier deployment steps.
+## Deployment (Recommended Free Setup)
 
-## Notes
+- Frontend: Vercel (`client/`)
+- Backend: Render (`server/` + `render.yaml`)
+- ML Service: Hugging Face Spaces (`ml-service/`)
 
-- Business logic is unchanged; only deployment/networking behavior is adapted.
-- Visual search now supports ML timeout/retry, Redis caching, and metadata fallback.
-- Redis is optional at runtime; app continues gracefully when unavailable.
+Full steps: [DEPLOYMENT.md](DEPLOYMENT.md)
+
+## Docker Files — Do You Need Them?
+
+Short answer: **No, Docker is optional for this project.**
+
+If you delete Docker files (`docker-compose.yml`, Dockerfiles, `start.bat`, `stop.bat`):
+- ✅ App still works with normal local commands (`npm`, `python`) and cloud deploys (Vercel/Render/HF)
+- ✅ No runtime feature is lost in production
+- ❌ You lose one-command local container setup and reproducible containerized dev environment
+
+So if you do not want Docker, you can safely keep working without those files.
+
+## When To Keep Docker
+
+Keep Docker only if you want:
+- Local services started together (frontend + backend + ml + redis)
+- Team-wide consistent environment
+- Easy migration to container platforms later
+
+## Troubleshooting
+
+- Blank destination images: fixed by using `images.unsplash.com` URLs (not deprecated `source.unsplash.com`)
+- Atlas/Redis timeouts on some networks: project is configured to prefer IPv4 where needed
+- Redis unavailable: backend continues gracefully; only caching/background queues are reduced
